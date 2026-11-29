@@ -8,6 +8,7 @@ import { assertQuota } from "@/lib/auth/quotas";
 import type { AuthedUser, PlanInfo } from "@/lib/auth/types";
 import { ensureUser, setPlanCache } from "@/lib/data/users";
 import { getActiveSubscription } from "@/lib/data/subscriptions";
+import { assertNotRevoked } from "@/lib/auth/revocation";
 import type { FeatureKey, User } from "@/lib/data/schema";
 
 const PLAN_CACHE_MS = 5 * 60 * 1000;
@@ -67,14 +68,24 @@ export async function requireUser(req: Request, opts: RequireUserOptions = {}): 
 
   let decoded;
   try {
-    decoded = await getAuth(adminApp).verifyIdToken(token, true);
+    // signature / expiry / audience only — revocation is checked below through a short per-uid cache
+    decoded = await getAuth(adminApp).verifyIdToken(token);
   } catch (e) {
     const code = (e as { code?: string })?.code ?? "";
-    const msg = code === "auth/id-token-revoked" ? "Session revoked, sign in again" : code === "auth/id-token-expired" ? "Session expired" : "Invalid session";
+    const msg = code === "auth/id-token-expired" ? "Session expired" : "Invalid session";
     throw ApiError.unauthenticated(msg);
   }
 
   const uid = decoded.uid;
+  const isAdminUid = env.adminUids.includes(uid);
+  let revocation: Awaited<ReturnType<typeof assertNotRevoked>>;
+  try {
+    revocation = await assertNotRevoked(uid, decoded.auth_time, { fresh: opts.admin || isAdminUid });
+  } catch {
+    throw ApiError.unauthenticated("Invalid session");
+  }
+  if (revocation === "revoked") throw ApiError.unauthenticated("Session revoked, sign in again");
+  if (revocation === "disabled") throw ApiError.unauthenticated("This account is disabled");
   const doc = await ensureUser(uid, {
     email: decoded.email ?? "",
     displayName: (decoded.name as string | undefined) ?? "",
@@ -82,7 +93,7 @@ export async function requireUser(req: Request, opts: RequireUserOptions = {}): 
   });
 
   const plan = await resolvePlan(uid, doc);
-  const isAdmin = env.adminUids.includes(uid);
+  const isAdmin = isAdminUid;
   if (opts.admin && !isAdmin) throw ApiError.forbidden("Admin only");
 
   const user: AuthedUser = { uid, email: decoded.email ?? null, plan, isAdmin, quotas: doc.quotas, doc };

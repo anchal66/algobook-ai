@@ -15,6 +15,7 @@ import { RoomSettingsSchema, expandSlots, summarize, type RoomSettings } from "@
 import { generateCode, normalizeCode } from "@/lib/rooms/codes";
 import { canStart, estimateBatches } from "@/lib/rooms/budget";
 import { pointsFor } from "@/lib/rooms/scoring";
+import { ROSTER_CAP, ROSTER_VERSION, rosterEntry, rosterMerge } from "@/lib/rooms/roster";
 import { budgetStatus, USER_RESERVE } from "@/lib/judge/budget";
 import { getSeenProblemIds } from "@/lib/practice";
 import { ensureLanguage } from "@/lib/ai/drivers";
@@ -116,6 +117,7 @@ export async function createRoom(user: AuthedUser, input: unknown): Promise<{ ro
   const batch = adminDb.batch();
   batch.set(ref, room);
   batch.set(rooms.memberRef(ref.id, user.uid), host);
+  batch.set(rooms.rosterRef(ref.id), { v: ROSTER_VERSION, members: { [user.uid]: rosterEntry(host) } });
   batch.set(rooms.membershipRef(user.uid, ref.id), { roomId: ref.id, joinedAt: now, role: "host" });
   batch.update(adminDb.collection("users").doc(user.uid), { activeRoomId: ref.id, "rooms.hosted": FieldValue.increment(1), updatedAt: now });
   await batch.commit();
@@ -147,7 +149,10 @@ export async function joinRoom(user: AuthedUser, roomId: string): Promise<{ room
   if (existing?.state === "kicked") throw ApiError.forbidden("The host removed you from this room.");
   if (room.status !== "lobby") {
     if (existing && room.status === "running" && settingsOf(room).allowRejoin && existing.state === "left") {
-      await rooms.memberRef(roomId, user.uid).update({ state: "accepted", leftEarly: false });
+      const batch = adminDb.batch();
+      batch.update(rooms.memberRef(roomId, user.uid), { state: "accepted", leftEarly: false });
+      batch.set(rooms.rosterRef(roomId), rosterMerge({ [user.uid]: { state: "accepted", leftEarly: false } }), { merge: true });
+      await batch.commit();
       return { room, member: { ...existing, state: "accepted" } };
     }
     throw new ApiError(409, "CONFLICT", "This contest has already started.", { code: "ROOM_STARTED" });
@@ -161,12 +166,15 @@ export async function joinRoom(user: AuthedUser, roomId: string): Promise<{ room
   const auto = settings.joinApproval === "auto";
   const now = Timestamp.now();
   const member = RoomMemberSchema.parse({ uid: user.uid, ...identity(user.doc), role: "member", state: auto ? "accepted" : "pending", joinedAt: now, acceptedAt: auto ? now : null });
+  await rooms.getRoster(roomId); // make sure the roster exists (rooms created before it) before merging into it
   await adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(rooms.roomRef(roomId));
+    const [snap, rs] = await Promise.all([tx.get(rooms.roomRef(roomId)), tx.get(rooms.rosterRef(roomId))]);
     const r = rooms.parseRoom(snap)!;
     if (r.status !== "lobby") throw new ApiError(409, "CONFLICT", "This contest has already started.", { code: "ROOM_STARTED" });
     if (auto && r.acceptedCount >= settings.maxMembers) throw new ApiError(409, "CONFLICT", "This room is full.", { code: "ROOM_FULL" });
+    if (!existing && Object.keys((rs.data()?.members as object | undefined) ?? {}).length >= ROSTER_CAP) throw new ApiError(409, "CONFLICT", "This room has too many join requests.", { code: "ROOM_FULL" });
     tx.set(rooms.memberRef(roomId, user.uid), member);
+    tx.set(rooms.rosterRef(roomId), rosterMerge({ [user.uid]: rosterEntry(member) }), { merge: true });
     tx.set(rooms.membershipRef(user.uid, roomId), { roomId, joinedAt: now, role: "member" });
     tx.update(rooms.roomRef(roomId), { memberCount: FieldValue.increment(existing ? 0 : 1), acceptedCount: FieldValue.increment(auto ? 1 : 0), updatedAt: now });
     tx.update(adminDb.collection("users").doc(user.uid), { activeRoomId: roomId, updatedAt: now });
@@ -193,15 +201,18 @@ export async function memberAction(host: AuthedUser, roomId: string, uid: string
       if (m.state !== "pending") return;
       if (r.acceptedCount >= settings.maxMembers) throw new ApiError(409, "CONFLICT", "The room is full.", { code: "ROOM_FULL" });
       tx.update(rooms.memberRef(roomId, uid), { state: "accepted", acceptedAt: now });
+      tx.set(rooms.rosterRef(roomId), rosterMerge({ [uid]: { state: "accepted" } }), { merge: true });
       tx.update(rooms.roomRef(roomId), { acceptedCount: FieldValue.increment(1), updatedAt: now });
     } else if (action === "reject") {
       if (m.state !== "pending") return;
       tx.update(rooms.memberRef(roomId, uid), { state: "rejected" });
+      tx.set(rooms.rosterRef(roomId), rosterMerge({ [uid]: { state: "rejected" } }), { merge: true });
       tx.update(rooms.roomRef(roomId), { memberCount: FieldValue.increment(-1), updatedAt: now });
       tx.update(adminDb.collection("users").doc(uid), { activeRoomId: null });
     } else {
       const wasAccepted = m.state === "accepted";
       tx.update(rooms.memberRef(roomId, uid), { state: "kicked" });
+      tx.set(rooms.rosterRef(roomId), rosterMerge({ [uid]: { state: "kicked" } }), { merge: true });
       tx.update(rooms.roomRef(roomId), { acceptedCount: FieldValue.increment(wasAccepted ? -1 : 0), memberCount: FieldValue.increment(m.state === "pending" || wasAccepted ? -1 : 0), updatedAt: now });
       tx.update(adminDb.collection("users").doc(uid), { activeRoomId: null });
     }
@@ -219,6 +230,7 @@ export async function leaveRoom(user: AuthedUser, roomId: string): Promise<void>
     const ms = rooms.parseMember(await tx.get(rooms.memberRef(roomId, user.uid)))!;
     if (ms.state === "left" || ms.state === "kicked" || ms.state === "rejected") return;
     tx.update(rooms.memberRef(roomId, user.uid), { state: "left", leftEarly: room.status === "running" });
+    tx.set(rooms.rosterRef(roomId), rosterMerge({ [user.uid]: { state: "left", leftEarly: room.status === "running" } }), { merge: true });
     tx.update(rooms.roomRef(roomId), { acceptedCount: FieldValue.increment(ms.state === "accepted" ? -1 : 0), memberCount: FieldValue.increment(-1), updatedAt: now });
     tx.update(adminDb.collection("users").doc(user.uid), { activeRoomId: null });
   });
@@ -227,7 +239,10 @@ export async function leaveRoom(user: AuthedUser, roomId: string): Promise<void>
 export async function setReady(user: AuthedUser, roomId: string, ready: boolean): Promise<void> {
   const m = await rooms.getMember(roomId, user.uid);
   if (!m || m.state !== "accepted") throw ApiError.forbidden("Join the room first");
-  await rooms.memberRef(roomId, user.uid).update({ ready });
+  const batch = adminDb.batch();
+  batch.update(rooms.memberRef(roomId, user.uid), { ready });
+  batch.set(rooms.rosterRef(roomId), rosterMerge({ [user.uid]: { ready } }), { merge: true });
+  await batch.commit();
 }
 
 export async function updateSettings(host: AuthedUser, roomId: string, patch: Record<string, unknown>): Promise<WithId<Room>> {
@@ -355,6 +370,7 @@ export async function startRoom(host: AuthedUser, roomId: string, opts: { force?
   if (pending.length) {
     const batch = adminDb.batch();
     for (const m of pending) { batch.update(rooms.memberRef(roomId, m.uid), { state: "rejected" }); batch.update(adminDb.collection("users").doc(m.uid), { activeRoomId: null }); }
+    batch.set(rooms.rosterRef(roomId), rosterMerge(Object.fromEntries(pending.map((m) => [m.uid, { state: "rejected" as const }]))), { merge: true });
     batch.update(rooms.roomRef(roomId), { memberCount: FieldValue.increment(-pending.length) });
     await batch.commit();
   }

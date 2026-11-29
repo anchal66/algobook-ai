@@ -2,7 +2,7 @@
  * The `__t` runtime that instrumented JavaScript talks to (Module 07 §3.3). Pure: no DOM, no worker APIs,
  * so it is unit-tested in Node and reused by the worker. Produces a `Trace` (types.ts) with per-step deltas.
  */
-import { TRACE_LIMITS, type Frame, type HeapObj, type Step, type Trace, type Truncation, type Value } from "@/lib/trace/types";
+import { TRACE_LIMITS, type Compare, type Frame, type HeapObj, type Read, type Step, type Trace, type Truncation, type Value } from "@/lib/trace/types";
 
 export type Getter = [name: string, get: () => unknown];
 export type GetterGroup = Getter[];
@@ -60,6 +60,9 @@ export function createRuntime(opts: RuntimeOptions = {}) {
   let entry: Trace["entry"] = null;
   let exception: Trace["exception"] = null;
   let lastThrown: unknown = undefined;
+  // v2: reads / comparisons since the last step
+  let pendingReads: [object, string | number][] = [];
+  let pendingCmps: [unknown, string, unknown, boolean][] = [];
 
   // heap identity (strong refs keep ids stable for the whole run)
   const ids = new Map<object, string>();
@@ -185,6 +188,16 @@ export function createRuntime(opts: RuntimeOptions = {}) {
     }
     for (const id of Object.keys(prevHeapJson)) if (!(id in heap)) delta[id] = null;
     prevHeapJson = heapJson;
+    if (pendingReads.length) {
+      const reads: Read[] = [];
+      for (const [o, k] of pendingReads) { const id = ids.get(o); if (id && id in heap) reads.push({ id, k }); }
+      if (reads.length) step.reads = reads;
+      pendingReads = [];
+    }
+    if (pendingCmps.length) {
+      step.cmp = pendingCmps.map(([l, op, r, res]): Compare => ({ l: light(l), op, r: light(r), res }));
+      pendingCmps = [];
+    }
     if (Object.keys(localsDelta).length) step.locals = localsDelta;
     if (Object.keys(delta).length) step.heap = delta;
     if (stackDirty || steps.length === 0) {
@@ -193,6 +206,39 @@ export function createRuntime(opts: RuntimeOptions = {}) {
     }
     if (stdout.length > outMark) { step.out = stdout.slice(outMark); outMark = stdout.length; }
     steps.push(step);
+  }
+
+  /** Operand value without growing the heap: primitives inline, known objects by ref, others as a short repr. */
+  function light(v: unknown): Value {
+    if (v === null || (typeof v !== "object" && typeof v !== "function")) return serialize(v, {}, []);
+    const id = ids.get(v as object);
+    if (id) return { ref: id };
+    // O(1) and never runs user code: no join()/toString(), no getters — only built-in type facts
+    let r = "?";
+    try {
+      if (Array.isArray(v)) r = `Array(len=${(v as unknown[]).length})`;
+      else if (v instanceof Map) r = `Map(size=${v.size})`;
+      else if (v instanceof Set) r = `Set(size=${v.size})`;
+      else if (typeof v === "function") r = "function";
+      else { const proto = Object.getPrototypeOf(v); const ctor = proto && Object.getOwnPropertyDescriptor(proto, "constructor")?.value; r = `${typeof ctor === "function" && typeof ctor.name === "string" ? ctor.name : "Object"} object`; }
+    } catch { /* exotic object: keep "?" */ }
+    return { sp: "repr", v: r.slice(0, 60) };
+  }
+
+  function noteRead(o: unknown, k: unknown): void {
+    if (pendingReads.length >= TRACE_LIMITS.maxReads || o === null || typeof o !== "object") return;
+    if (Array.isArray(o)) {
+      const idx = typeof k === "number" ? k : typeof k === "string" && /^\d+$/.test(k) ? Number(k) : null;
+      if (idx !== null) pendingReads.push([o, idx]);
+      return;
+    }
+    if (o instanceof Map) { if (typeof k === "number" || typeof k === "string") pendingReads.push([o, k]); return; }
+    if (o instanceof Set) return;
+    if ((typeof k === "string" || typeof k === "number") && Object.prototype.hasOwnProperty.call(o, k)) pendingReads.push([o, k]);
+  }
+
+  function noteCmp(l: unknown, op: string, r: unknown, res: boolean): void {
+    if (pendingCmps.length < TRACE_LIMITS.maxCompares) pendingCmps.push([l, op, r, res]);
   }
 
   const objectsById = new Map<string, object>();
@@ -213,7 +259,7 @@ export function createRuntime(opts: RuntimeOptions = {}) {
         completeHeap(heap, pending);
         entry = { fn, args: locals };
       }
-      pushStep("call", line);
+      pushStep("call", line, { params: args.map(([name]) => name) });
     },
     line(line: number, groups: GetterGroup[]): void {
       const top = stack[stack.length - 1];
@@ -243,6 +289,37 @@ export function createRuntime(opts: RuntimeOptions = {}) {
     exit(): void {
       stack.pop();
       stackDirty = true;
+    },
+    /** v2: `o[k]` / `o.k` read (instrument.ts `rewriteReads`). Same errors as the native access. */
+    rd(o: unknown, k: unknown): unknown {
+      const v = (o as Record<PropertyKey, unknown>)[k as PropertyKey];
+      noteRead(o, k);
+      return v;
+    },
+    /** v2: `m.get(k)` / `m.has(k)` / `s.has(k)` keeping the receiver as `this`. */
+    mc(o: unknown, name: string, arg: unknown): unknown {
+      const r = (o as Record<string, (a: unknown) => unknown>)[name](arg);
+      if (o instanceof Map) { if (name === "get") noteRead(o, arg); else noteCmp(arg, "in", o, !!r); }
+      else if (o instanceof Set && name === "has") noteCmp(arg, "in", o, !!r);
+      return r;
+    },
+    /** v2: a single comparison. */
+    cmp(a: unknown, op: string, b: unknown): boolean {
+      let r: boolean;
+      switch (op) {
+        case "<": r = (a as number) < (b as number); break;
+        case "<=": r = (a as number) <= (b as number); break;
+        case ">": r = (a as number) > (b as number); break;
+        case ">=": r = (a as number) >= (b as number); break;
+        case "==": r = a == b; break;
+        case "===": r = a === b; break;
+        case "!=": r = a != b; break;
+        case "!==": r = a !== b; break;
+        case "in": r = (a as PropertyKey) in (b as object); break;
+        default: r = false;
+      }
+      noteCmp(a, op, b, r);
+      return r;
     },
     /** console.log / process.stdout.write shim. */
     write(text: string): void {

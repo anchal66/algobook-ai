@@ -7,6 +7,6 @@ import { buildLeaderboard, finaliseIfDue } from "@/lib/rooms/play";
 export const GET = handler({ evt: "rooms.leaderboard" }, async ({ user, params }) => {
   const { room } = await requireParticipant(params.id, user.uid);
   const r = await finaliseIfDue(room);
-  const members = await rooms.listMembers(r.id);
-  return { ...buildLeaderboard(r, members, user.uid), status: r.status, endsAt: r.endsAt?.toDate().toISOString() ?? null, now: new Date().toISOString() };
+  const roster = await rooms.getRoster(r.id);
+  return { ...buildLeaderboard(r, roster, user.uid), status: r.status, endsAt: r.endsAt?.toDate().toISOString() ?? null, now: new Date().toISOString() };
 });

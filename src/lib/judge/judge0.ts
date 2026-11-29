@@ -111,12 +111,12 @@ export async function submitBatch(items: BatchItem[]): Promise<string[]> {
   return tokens;
 }
 
-/** GET /submissions/batch — polls until every token has left the queue (or 20 s elapse). */
-export async function pollBatch(tokens: string[]): Promise<RawSubmission[]> {
+/** GET /submissions/batch — polls until every token has left the queue (or `timeoutMs`, default 40 s, elapses). */
+export async function pollBatch(tokens: string[], timeoutMs = POLL_TIMEOUT_MS): Promise<RawSubmission[]> {
   const started = Date.now();
   const results = new Map<string, RawSubmission>();
   const fields = "token,status,stdout,stderr,compile_output,message,time,memory";
-  while (Date.now() - started < POLL_TIMEOUT_MS) {
+  while (Date.now() - started < timeoutMs) {
     const pending = tokens.filter((t) => !results.has(t));
     if (!pending.length) break;
     for (let i = 0; i < pending.length; i += MAX_BATCH) {
@@ -147,11 +147,11 @@ export async function pollBatch(tokens: string[]): Promise<RawSubmission[]> {
   });
 }
 
-/** Submit + poll in one call. */
-export async function runBatch(items: BatchItem[]): Promise<RawSubmission[]> {
+/** Submit + poll in one call; polling stops after `timeoutMs` (unfinished cases come back as internal errors). */
+export async function runBatch(items: BatchItem[], timeoutMs = POLL_TIMEOUT_MS): Promise<RawSubmission[]> {
   if (!items.length) return [];
   if (isLocalBackend()) { const { runBatchLocal } = await import("@/lib/judge/local"); return runBatchLocal(items); }
   await reserveBatch();
   const tokens = await submitBatch(items);
-  return pollBatch(tokens);
+  return pollBatch(tokens, Math.min(POLL_TIMEOUT_MS, Math.max(3_000, timeoutMs)));
 }

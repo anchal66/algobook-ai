@@ -27,8 +27,8 @@ describe("aiCall", () => {
     __setOpenAIForTests(fakeClient(async (p) => { calls.push(p); return response('{"a":1}'); }));
     const res = await aiCall({ purpose: "hint3", instructions: "STATIC", input: "dynamic", schema: z.object({ a: z.number() }) });
     expect(res.data).toEqual({ a: 1 });
-    expect(res.costUsd).toBeCloseTo((60 * 0.2 + 40 * 0.02 + 50 * 1.2) / 1e6, 6);
-    expect(calls[0]).toMatchObject({ model: "gpt-5.6-luna", instructions: "STATIC", store: false, max_output_tokens: 1200, reasoning: { effort: "low" }, text: { verbosity: "low" } });
+    expect(res.costUsd).toBeCloseTo((60 * 0.1 + 40 * 0.01 + 50 * 0.5) / 1e6, 6); // gpt-6-luna list price
+    expect(calls[0]).toMatchObject({ model: "gpt-6-luna", instructions: "STATIC", store: false, max_output_tokens: 1200, reasoning: { effort: "low" }, text: { verbosity: "low" } });
     expect((calls[0].text as { format: { type: string; strict: boolean } }).format).toMatchObject({ type: "json_schema", strict: true });
     expect(calls[0].input).toEqual([{ role: "user", content: "dynamic" }]);
     expect(aiUsage.log).toHaveBeenCalledWith(expect.objectContaining({ purpose: "hint3", ok: true, cachedTokens: 40, reasoningTokens: 10 }));

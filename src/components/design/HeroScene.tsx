@@ -5,7 +5,7 @@
  * Plain three.js through react-three-fiber (no drei) to stay inside the 250 KB gz 3D budget. Never SSR'd:
  * load through `HeroSceneLazy`, which also handles the WebP/SVG fallback and device gating.
  */
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -135,14 +135,37 @@ function Rig() {
   return null;
 }
 
+/** True while the element is in the viewport AND the tab is visible — drives `frameloop` so the scene stops rendering off-screen. */
+function useShouldRender(ref: RefObject<Element | null>): boolean {
+  const [onScreen, setOnScreen] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting), { rootMargin: "100px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  useEffect(() => {
+    const sync = () => setTabVisible(document.visibilityState !== "hidden");
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+  return onScreen && tabVisible;
+}
+
 export default function HeroScene({ className, compact = false }: { className?: string; compact?: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const active = useShouldRender(canvasRef);
   return (
     <Canvas
+      ref={canvasRef}
       className={className}
       dpr={[1, 1.75]}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       camera={{ fov: 42, near: 0.1, far: 50 }}
-      frameloop="always"
+      frameloop={active ? "always" : "never"}
       style={{ background: "transparent" }}
     >
       <Rig />

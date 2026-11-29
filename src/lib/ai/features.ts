@@ -80,7 +80,7 @@ export async function explainError(p: problems.ProblemPublic, language: Language
 
 export async function streamChat(p: problems.ProblemPublic, o: { uid: string; language: Language; code?: string; turns: ChatTurn[] }, onDelta: (d: string) => void) {
   const solved = await submissions.hasAccepted(o.uid, p.id);
-  return aiStream({ purpose: "chat", instructions: CHAT_INSTRUCTIONS, input: buildChatInput({ problem: summary(p), language: o.language, code: o.code, solved, turns: o.turns }), uid: o.uid, problemId: p.id }, onDelta);
+  return aiStream({ purpose: "chat", instructions: CHAT_INSTRUCTIONS, input: buildChatInput({ problem: summary(p), language: o.language, code: o.code, solved, turns: o.turns }), uid: o.uid, problemId: p.id, tags: { feature: "tutor_chat", language: o.language, solved: solved ? 1 : 0, turns: o.turns.length } }, onDelta);
 }
 
 // ── Inline completion ────────────────────────────────────────────────────────

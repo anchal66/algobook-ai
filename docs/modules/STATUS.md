@@ -15,6 +15,7 @@ Update this table **and** the header of the module file whenever a status change
 | 05 | Design System & Pages — tokens, motion/3D, landing, dashboard, explore, wizard, profile, leaderboard, settings, admin, final QA | COMPLETE | `module/05-design-pages` | 2026-09-08 | 2026-09-08 | Claude (Fable 5.1) | All pages + design system shipped; 180 tests, lint 0 errors, build green, axe 0 serious/critical on every page, Lighthouse desktop ≥ 92 perf / 100 bp; mobile perf on auth pages below the 80 target (client-rendered behind auth). QA in `qa/05`. Open: real-Judge0 pass of the whole app, notification emails, contact admin UI. |
 | 06 | Competition Rooms — create/join with code, host approval, configurable contests, live leaderboard, anti-cheat with consent, scoring/rating | COMPLETE | `module/06-rooms` | 2026-09-29 | 2026-09-29 | Claude (Fable 5.1) | `room:smoke` all green on `dev-local`; browser walkthrough host + scripted member; 222 tests, build green. Runs in Judge0 budget mode. Deviations: polling instead of Firestore listeners (D-16), external paste not exercised in the pane. Rooms index deployed (READY) and a production `room:smoke` passed on real Judge0 (2026-09-29). |
 | 07 | Code Visualizer — in-browser line-by-line replay (Python via Pyodide, JavaScript via instrumentation), memory canvas, timeline, AI step explanations | COMPLETE | `module/07-visualizer` | 2026-09-29 | 2026-09-29 | Claude (Fable 5.1) | Browser-verified Python + JavaScript on `dev-local`; 209 tests, build green. Deferred: first-run tour, qa/07 captures, reference-solution replay, Java/C++ (D-23). OpenAI billing restored 2026-09-29 (`npm run openai:check`). |
+| 08 | Visualizer v2 — animated stage (arrays/bars/stack/queue/heap, DP grids, maps, linked lists, trees, graphs), call tree, captions, predict mode, stop-when, step-by levels, watch the reference run | COMPLETE | `module/08-visualizer-v2` | 2026-11-30 | 2026-11-30 | Claude (Opus 5.5) | 313 tests, build green, browser-verified on `/dev/visualizer` (16 fixtures). Shipped together with the owner's review fixes (security, payments, rooms, judge deadline, deps 29→0 audit findings) and SEO — see `reference/REVIEW-FIXES-2026-11-30.md`. AI models on `gpt-6-luna` / `gpt-6.1-terra` (run `npm run openai:check` + `ai:eval` with the production key). Signed-in flows to re-check on production. |
 
 ## Task roll-up (update counts when you tick tasks)
 
@@ -27,6 +28,7 @@ Update this table **and** the header of the module file whenever a status change
 | 05 | 29 | 29 | 0 | `4f527dc` (merge of `module/05-design-pages`, pushed 2026-09-08) · tag `v2.0.0` |
 | 06 | 27 | 27 | 0 | `8406a62` (merge of `module/06-rooms`, pushed 2026-09-29) |
 | 07 | 21 | 19 | 2 | `bb2614d` (merge of `module/07-visualizer`, pushed 2026-09-29) |
+| 08 | 16 | 16 | 0 | (SHA recorded after push) |
 
 The last task of every module is "Ship it": commit, merge the module branch into `main`, rebuild, push, and record the SHA above. A module is not `COMPLETE` until it is pushed.
 
@@ -55,3 +57,6 @@ The last task of every module is "Ship it": commit, merge the module branch into
 | 2026-09-29 | 06/07 | Owner kept the RapidAPI free tier and delegated D-16…D-23: Module 06 revised with budget mode; Module 07 (visualizer) plan authored | Claude (Fable 5.1) |
 | 2026-09-29 | 07 | NOT STARTED → COMPLETE: visualizer built and browser-verified; merged into `main` | Claude (Fable 5.1) |
 | 2026-09-29 | 06 | NOT STARTED → COMPLETE: rooms built, smoke + browser verified; merged into `main` | Claude (Fable 5.1) |
+| 2026-11-30 | 08 | Proposal `reference/VISUALIZER-V2-PROPOSAL.md` written; owner asked to implement all of it → NOT STARTED → IN PROGRESS; built + verified on `module/08-visualizer-v2` (uncommitted); CLAUDE.md added | Claude (Opus 5.5) |
+| 2026-11-30 | 02 | AI model policy switched to the newest OpenAI models (`gpt-6-luna` default, `gpt-6.1-terra` repair #2; Sol/Astra ids updated); old ids kept as overrides; `npm run openai:check` / `ai:eval` still to run with a real key | Claude (Opus 5.5) |
+| 2026-11-30 | all | Owner review fixes (security, correctness, cost, visualizer, low items) + SEO on `module/08-visualizer-v2`; Module 08 → COMPLETE; merged into `main` and pushed | Claude (Opus 5.5) |

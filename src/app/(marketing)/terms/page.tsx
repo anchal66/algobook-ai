@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ProsePage } from "@/components/marketing/MarketingShell";
 
-export const metadata: Metadata = { title: "Terms of Service", description: "AlgoBook Terms of Service — rules and guidelines for using the platform." };
+export const metadata: Metadata = { title: "Terms of Service", description: "AlgoBook Terms of Service — rules and guidelines for using the platform.", alternates: { canonical: "/terms" } };
 
 export default function TermsPage() {
   return (

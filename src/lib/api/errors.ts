@@ -8,6 +8,7 @@ export type ApiErrorCode =
   | "PAYMENT_REQUIRED"
   | "QUOTA_EXCEEDED"
   | "LANGUAGE_NOT_READY"
+  | "USE_CONTEST_ARENA"
   | "GONE"
   | "UPSTREAM"
   | "INTERNAL";

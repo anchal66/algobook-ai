@@ -1,6 +1,6 @@
 "use client";
 /** AI tutor side panel (Module 03 W-20): SSE streaming replies, quick actions, quota indicator, scope note. */
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Loader2, Send, Sparkles, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError, chatStream } from "@/lib/workspace/api";
@@ -16,6 +16,18 @@ const QUICK = [
   { label: "Review my code", text: "Review my code for correctness, complexity and style." },
 ];
 
+/** Max rate at which the in-flight reply's markdown is re-rendered while streaming. */
+const STREAM_FLUSH_MS = 100;
+
+/** A finished message: memoized on (role, content) so streaming tokens never re-render or re-parse it. */
+const ChatBubble = memo(function ChatBubble({ role, content }: { role: "user" | "assistant"; content: string }) {
+  return (
+    <div className={cn("max-w-[92%] rounded-[10px] px-3 py-2 text-sm", role === "user" ? "ml-auto bg-brand-from/20 text-fg-1" : "bg-ws-bar text-fg-1")}>
+      {role === "user" ? <p className="whitespace-pre-wrap">{content}</p> : <StatementMarkdown markdown={content} />}
+    </div>
+  );
+});
+
 export function TutorChatPanel({ initialPrompt }: { initialPrompt?: string | null }) {
   const problem = useWorkspace((s) => s.problem);
   const chat = useWorkspace((s) => s.chat);
@@ -30,9 +42,21 @@ export function TutorChatPanel({ initialPrompt }: { initialPrompt?: string | nul
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
   const sentInitial = useRef(false);
+  // Streamed tokens accumulate here; the visible text (and so the markdown/KaTeX re-parse) updates at most every STREAM_FLUSH_MS.
+  const buf = useRef("");
+  const lastFlush = useRef(0);
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [chat, streaming]);
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => () => { abort.current?.abort(); if (flushTimer.current) clearTimeout(flushTimer.current); }, []);
+
+  const flush = () => { flushTimer.current = null; lastFlush.current = Date.now(); setStreaming(buf.current); };
+  const onDelta = (d: string) => {
+    buf.current += d;
+    if (flushTimer.current) return;
+    const wait = STREAM_FLUSH_MS - (Date.now() - lastFlush.current);
+    if (wait <= 0) flush(); else flushTimer.current = setTimeout(flush, wait);
+  };
 
   const send = async (text: string) => {
     const t = text.trim();
@@ -43,9 +67,11 @@ export function TutorChatPanel({ initialPrompt }: { initialPrompt?: string | nul
     setChat(next);
     setInput("");
     setStreaming("");
+    buf.current = "";
+    lastFlush.current = 0;
     abort.current = new AbortController();
     try {
-      const full = await chatStream(problem.id, next.slice(-8), { code: ws.code[ws.language], language: ws.language }, (d) => setStreaming((s) => (s ?? "") + d), abort.current.signal);
+      const full = await chatStream(problem.id, next.slice(-8), { code: ws.code[ws.language], language: ws.language }, onDelta, abort.current.signal);
       setChat([...next, { role: "assistant", content: full }]);
       bumpQuota("chat");
       track("chat_msg", { length: t.length });
@@ -54,6 +80,7 @@ export function TutorChatPanel({ initialPrompt }: { initialPrompt?: string | nul
         setError(e instanceof ApiError ? (e.code === "PAYMENT_REQUIRED" ? "The AI tutor is part of the Pro plan." : e.code === "QUOTA_EXCEEDED" ? "You have used today's tutor messages." : e.message) : "The tutor is unavailable right now");
       }
     } finally {
+      if (flushTimer.current) { clearTimeout(flushTimer.current); flushTimer.current = null; }
       setStreaming(null);
       abort.current = null;
     }
@@ -79,11 +106,7 @@ export function TutorChatPanel({ initialPrompt }: { initialPrompt?: string | nul
             Ask about the approach, an error, or complexity. I won&apos;t hand over the full solution before you solve it — Socratic mode.
           </div>
         )}
-        {chat.map((m, i) => (
-          <div key={i} className={cn("max-w-[92%] rounded-[10px] px-3 py-2 text-sm", m.role === "user" ? "ml-auto bg-brand-from/20 text-fg-1" : "bg-ws-bar text-fg-1")}>
-            {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <StatementMarkdown markdown={m.content} />}
-          </div>
-        ))}
+        {chat.map((m, i) => <ChatBubble key={i} role={m.role} content={m.content} />)}
         {streaming !== null && (
           <div className="max-w-[92%] rounded-[10px] bg-ws-bar px-3 py-2 text-sm text-fg-1">
             {streaming ? <StatementMarkdown markdown={streaming} /> : <Loader2 className="size-4 animate-spin text-fg-3" />}

@@ -4,7 +4,7 @@
  * visible after AC or an editorial reveal) + the user's own accepted submissions. Load-into-editor confirms.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Lock, Search, Sparkles, Upload, User } from "lucide-react";
+import { Loader2, Lock, ScanEye, Search, Sparkles, Upload, User } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { ApiError, getEditorial, getSubmission, listSubmissions } from "@/lib/workspace/api";
@@ -15,6 +15,7 @@ import type { Language } from "@/types";
 import { CodeBlockWithTabs } from "@/components/workspace/Editorial/EditorialTab";
 import { ConfirmDialog, LOAD_CODE_COPY } from "@/components/workspace/Overlays/ConfirmDialog";
 import { replaceEditorValue } from "@/components/workspace/Code/editorRef";
+import { canVisualize, useVisualize } from "@/components/workspace/hooks/useVisualize";
 
 const LANG_LABEL: Record<Language, string> = { java: "Java", python: "Python3", cpp: "C++", javascript: "JavaScript" };
 const LANGS: Language[] = ["java", "python", "cpp", "javascript"];
@@ -35,6 +36,13 @@ export function SolutionsTab({ onLoadCode }: { onLoadCode: (code: string) => voi
   const [mine, setMine] = useState<SubmissionListItem[]>([]);
   const [pending, setPending] = useState<{ code: string } | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const { visualize } = useVisualize();
+  /** Visualizer v2: animate a reference approach (current language when traceable, else Python, else JavaScript). */
+  const watch = (title: string, code: Partial<Record<Language, string>>) => {
+    const lang = canVisualize(language) && code[language] ? language : code.python ? "python" : code.javascript ? "javascript" : null;
+    if (!lang) return;
+    void visualize(undefined, { code: code[lang]!, language: lang as "python" | "javascript", title });
+  };
 
   useEffect(() => {
     if (!problem || !solved || !pro) return;
@@ -97,9 +105,14 @@ export function SolutionsTab({ onLoadCode }: { onLoadCode: (code: string) => voi
               </summary>
               <div className="px-3 pb-3">
                 <CodeBlockWithTabs code={r.code} initial={lang === "all" ? language : lang} />
-                {r.code[lang === "all" ? language : lang] && (
-                  <button type="button" onClick={() => setPending({ code: r.code[lang === "all" ? language : lang]! })} className="flex h-8 items-center gap-1.5 rounded-[6px] bg-ws-chip px-3 text-xs font-medium text-fg-1 hover:bg-ws-hover"><Upload className="size-3.5" /> Load into editor</button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {r.code[lang === "all" ? language : lang] && (
+                    <button type="button" onClick={() => setPending({ code: r.code[lang === "all" ? language : lang]! })} className="flex h-8 items-center gap-1.5 rounded-[6px] bg-ws-chip px-3 text-xs font-medium text-fg-1 hover:bg-ws-hover"><Upload className="size-3.5" /> Load into editor</button>
+                  )}
+                  {(r.code.python || r.code.javascript) && (
+                    <button type="button" onClick={() => watch(r.title, r.code)} title="Animate this solution on the selected test case" className="flex h-8 items-center gap-1.5 rounded-[6px] bg-brand-from/15 px-3 text-xs font-medium text-brand-to hover:bg-brand-from/25"><ScanEye className="size-3.5" /> Watch it run{canVisualize(language) && r.code[language] ? "" : r.code.python ? " (Python)" : " (JavaScript)"}</button>
+                  )}
+                </div>
               </div>
             </details>
           ))}

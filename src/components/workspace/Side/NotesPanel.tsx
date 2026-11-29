@@ -11,17 +11,20 @@ export function NotesPanel() {
   const problem = useWorkspace((s) => s.problem);
   const [text, setText] = useState("");
   const [preview, setPreview] = useState(false);
-  const [status, setStatus] = useState<"loading" | "saved" | "saving" | "unsaved" | "error">("loading");
+  const [savedStatus, setStatus] = useState<"loading" | "saved" | "saving" | "unsaved" | "error">("loading");
+  /** Problem whose note is loaded; any other problem shows "loading" (derived — no reset inside the effect). */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const problemId = problem?.id;
 
   useEffect(() => {
     if (!problemId) return;
     let cancelled = false;
-    setStatus("loading");
-    getNote(problemId).then((r) => { if (!cancelled) { setText(r.note?.markdown ?? ""); setStatus("saved"); } }).catch(() => { if (!cancelled) setStatus("error"); });
+    getNote(problemId).then((r) => { if (!cancelled) { setText(r.note?.markdown ?? ""); setStatus("saved"); setLoadedFor(problemId); } }).catch(() => { if (!cancelled) { setStatus("error"); setLoadedFor(problemId); } });
     return () => { cancelled = true; if (timer.current) clearTimeout(timer.current); };
   }, [problemId]);
+
+  const status = loadedFor === problemId ? savedStatus : "loading";
 
   const onChange = (v: string) => {
     setText(v);

@@ -12,5 +12,6 @@ const QuerySchema = z.object({
 
 export const GET = handler({ evt: "submissions.list", query: QuerySchema }, async ({ user, query }) => {
   const { items, nextCursor } = await submissions.list(user.uid, query);
-  return { items: serialize(items), nextCursor };
+  // the list never shows test data (the detail route returns the redacted failed case)
+  return { items: serialize(items.map((it) => ({ ...it, failedCase: null }))), nextCursor };
 });

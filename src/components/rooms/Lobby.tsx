@@ -74,8 +74,13 @@ function SlotRow({ slot, isHost, roomId, generateAllowed, onDone }: { slot: Room
   );
 }
 
+/** Chat messages carry the server's monotonic `seq`; the page's `cursor` is the last seq read (deleted ones included). */
+type ChatMessage = RoomChatDTO;
+const mergeChat = (prev: ChatMessage[], add: ChatMessage[]): ChatMessage[] =>
+  add.some((x) => !prev.some((y) => y.id === x.id)) ? [...prev, ...add.filter((x) => !prev.some((y) => y.id === x.id))].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)) : prev;
+
 function Chat({ roomId, enabled }: { roomId: string; enabled: boolean }) {
-  const [messages, setMessages] = useState<RoomChatDTO[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const last = useRef(0);
@@ -83,7 +88,7 @@ function Chat({ roomId, enabled }: { roomId: string; enabled: boolean }) {
   useEffect(() => {
     if (!enabled) return;
     let stop = false;
-    const tick = async () => { try { const r = await rooms.chat(roomId, last.current); if (stop) return; if (r.messages.length) { setMessages((m) => [...m, ...r.messages.filter((x) => !m.some((y) => y.id === x.id))]); last.current = Math.max(last.current, ...r.messages.map((x) => Date.parse(x.at))); } } catch { /* ignore */ } };
+    const tick = async () => { try { const r = await rooms.chat(roomId, last.current); if (stop) return; if (r.messages.length) setMessages((m) => mergeChat(m, r.messages)); if (typeof r.cursor === "number") last.current = Math.max(last.current, r.cursor); } catch { /* ignore */ } };
     void tick();
     const id = setInterval(tick, 3000);
     return () => { stop = true; clearInterval(id); };
@@ -93,7 +98,8 @@ function Chat({ roomId, enabled }: { roomId: string; enabled: boolean }) {
   const send = async () => {
     const t = text.trim(); if (!t) return;
     setBusy(true);
-    try { const r = await rooms.postChat(roomId, t); setMessages((m) => [...m, r.message]); last.current = Date.parse(r.message.at); setText(""); } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
+    // the cursor is left alone: the next poll returns this message too (de-duplicated by id) plus anything before it
+    try { const r = await rooms.postChat(roomId, t); setMessages((m) => mergeChat(m, [r.message as ChatMessage])); setText(""); } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
     <Card className="flex h-72 flex-col p-4">

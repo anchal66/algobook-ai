@@ -17,6 +17,8 @@ const DEBOUNCE_MS = 600;
 const MONACO_LANG: Record<Language, string> = { java: "java", python: "python", cpp: "cpp", javascript: "javascript" };
 
 let disabledForSession = false;
+/** Problem whose completions were refused with 403 (interview / live contest). */
+let blockedProblem: string | null = null;
 
 export function useInlineCompletion(monaco: typeof Monaco | null, editor: Monaco.editor.IStandaloneCodeEditor | null): void {
   const enabled = useSettings((s) => s.editor.aiCompletion);
@@ -32,6 +34,7 @@ export function useInlineCompletion(monaco: typeof Monaco | null, editor: Monaco
         if (token.isCancellationRequested) return { items: [] };
         const ws = useWorkspace.getState();
         if (ws.language !== language || !ws.problem) return { items: [] };
+        if (blockedProblem === ws.problem.id) return { items: [] };
         const prefix = model.getValueInRange({ startLineNumber: 1, startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column });
         const suffix = model.getValueInRange({ startLineNumber: position.lineNumber, startColumn: position.column, endLineNumber: model.getLineCount(), endColumn: model.getLineMaxColumn(model.getLineCount()) });
         if (!prefix.trim()) return { items: [] };
@@ -46,6 +49,8 @@ export function useInlineCompletion(monaco: typeof Monaco | null, editor: Monaco
           return { items: [{ insertText: text, range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column) }] };
         } catch (e) {
           if (e instanceof ApiError && (e.status === 402 || e.status === 429)) disabledForSession = true;
+          // 403: AI help is off for this problem (mock interview / live contest) — stop asking on every keystroke
+          if (e instanceof ApiError && e.status === 403) blockedProblem = useWorkspace.getState().problem?.id ?? null;
           return { items: [] };
         } finally {
           sub.dispose();

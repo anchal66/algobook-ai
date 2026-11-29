@@ -355,6 +355,8 @@ export const FailedCaseSchema = z.object({
   expected: z.string(),
   actual: z.string(),
   stderr: z.string().default(""),
+  /** A hidden test failed: input / expected / actual / stderr are stored blank (never sent to the browser). */
+  hidden: z.boolean().optional(),
 });
 
 export const SubmissionSchema = z.object({
@@ -644,6 +646,8 @@ export const RoomMemberSchema = z.object({
   score: RoomMemberScoreSchema.default(RoomMemberScoreSchema.parse({})),
   perProblem: z.record(z.string(), RoomMemberProblemSchema).default({}),
   violations: z.object({ count: z.number().int().default(0), byType: z.record(z.string(), z.number().int()).default({}), penaltyPct: z.number().default(0) }).default({ count: 0, byType: {}, penaltyPct: 0 }),
+  /** Integrity-event rate window, stored on the member doc so the limit holds across server instances. */
+  eventRate: z.object({ windowStart: z.number(), count: z.number().int() }).optional(),
   /** Similarity flags from finalisation (uids / "reference" it matched, level). */
   similarity: z.array(z.object({ problemId: z.string(), with: z.string(), score: z.number(), level: z.enum(["flag", "strong"]), waived: z.boolean().default(false) })).default([]),
   rank: z.number().int().nullable().default(null),

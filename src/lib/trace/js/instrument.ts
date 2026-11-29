@@ -303,6 +303,128 @@ function withGroup(ctx: Ctx, names: string[]): { ctx: Ctx; decl: Statement } {
   return { ctx: { ...ctx, groups: [...ctx.groups, g] }, decl: constDecl(g, arr(uniq(names).map(getter))) };
 }
 
+// ── Visualizer v2: reads and comparisons ─────────────────────────────────────
+
+const CMP_OPS = new Set(["<", "<=", ">", ">=", "==", "===", "!=", "!==", "in"]);
+const SKIP_KEYS = new Set(["type", "loc", "start", "end", "range"]);
+
+function isNodeLike(v: unknown): v is AnyNode { return !!v && typeof v === "object" && typeof (v as { type?: unknown }).type === "string"; }
+
+/**
+ * Rewrites reads so the runtime can record them (runs before the line/frame instrumentation):
+ *   a[i] → __t.rd(a, i)   node.next → __t.rd(node, "next")   m.get(k) / s.has(k) → __t.mc(m, "get", k)
+ *   a < b → __t.cmp(a, "<", b)
+ * Assignment / update / delete targets, method callees (keeps `this`), optional chains, `super.x` and
+ * private fields stay untouched. Evaluation order is preserved (receiver, key, then the access).
+ */
+function rewriteReads(n: AnyNode, noWrap = false): AnyNode {
+  const rd = (x: AnyNode | null | undefined): AnyNode | null | undefined => (isNodeLike(x) ? rewriteReads(x, noWrap) : x);
+  switch (n.type) {
+    case "MemberExpression": {
+      if ((n.object as AnyNode).type !== "Super") n.object = rd(n.object as AnyNode) as AnyNode;
+      if (n.computed) n.property = rd(n.property as AnyNode) as AnyNode;
+      const wrap = !noWrap && !n.optional && (n.object as AnyNode).type !== "Super" && (n.property as AnyNode).type !== "PrivateIdentifier";
+      if (!wrap) return n;
+      return call(member("__t", "rd"), [n.object as Expression, n.computed ? (n.property as Expression) : lit((n.property as AnyNode).name as string)]);
+    }
+    case "CallExpression": case "NewExpression": {
+      const callee = n.callee as AnyNode;
+      n.arguments = (n.arguments as AnyNode[]).map((a) => rd(a) as AnyNode);
+      if (callee.type === "MemberExpression") {
+        if ((callee.object as AnyNode).type !== "Super") callee.object = rd(callee.object as AnyNode) as AnyNode;
+        if (callee.computed) callee.property = rd(callee.property as AnyNode) as AnyNode;
+        const name = !callee.computed && (callee.property as AnyNode).type === "Identifier" ? ((callee.property as AnyNode).name as string) : null;
+        const args = n.arguments as AnyNode[];
+        if (n.type === "CallExpression" && !noWrap && !n.optional && !callee.optional && (callee.object as AnyNode).type !== "Super" && (name === "get" || name === "has") && args.length === 1 && args[0].type !== "SpreadElement") {
+          return call(member("__t", "mc"), [callee.object as Expression, lit(name), args[0] as Expression]);
+        }
+        return n;
+      }
+      n.callee = rd(callee) as AnyNode;
+      return n;
+    }
+    case "TaggedTemplateExpression": {
+      const tag = n.tag as AnyNode;
+      if (tag.type === "MemberExpression") { tag.object = rd(tag.object as AnyNode) as AnyNode; if (tag.computed) tag.property = rd(tag.property as AnyNode) as AnyNode; }
+      else n.tag = rd(tag) as AnyNode;
+      n.quasi = rd(n.quasi as AnyNode) as AnyNode;
+      return n;
+    }
+    case "ChainExpression":
+      n.expression = rewriteReads(n.expression as AnyNode, true);
+      return n;
+    case "AssignmentExpression":
+      n.left = target(n.left as AnyNode, noWrap);
+      n.right = rd(n.right as AnyNode) as AnyNode;
+      return n;
+    case "UpdateExpression":
+      n.argument = target(n.argument as AnyNode, noWrap);
+      return n;
+    case "UnaryExpression":
+      n.argument = n.operator === "delete" ? target(n.argument as AnyNode, noWrap) : (rd(n.argument as AnyNode) as AnyNode);
+      return n;
+    case "ForInStatement": case "ForOfStatement":
+      n.left = target(n.left as AnyNode, noWrap);
+      n.right = rd(n.right as AnyNode) as AnyNode;
+      n.body = rd(n.body as AnyNode) as AnyNode;
+      return n;
+    case "VariableDeclarator":
+      n.id = target(n.id as AnyNode, noWrap);
+      if (n.init) n.init = rd(n.init as AnyNode) as AnyNode;
+      return n;
+    case "FunctionDeclaration": case "FunctionExpression": case "ArrowFunctionExpression":
+      n.params = (n.params as AnyNode[]).map((p) => target(p, noWrap));
+      n.body = rewriteReads(n.body as AnyNode, false);
+      return n;
+    case "CatchClause":
+      if (n.param) n.param = target(n.param as AnyNode, noWrap);
+      n.body = rd(n.body as AnyNode) as AnyNode;
+      return n;
+    case "BinaryExpression": {
+      n.left = rd(n.left as AnyNode) as AnyNode;
+      n.right = rd(n.right as AnyNode) as AnyNode;
+      if (!noWrap && CMP_OPS.has(n.operator as string) && (n.left as AnyNode).type !== "PrivateIdentifier") {
+        return call(member("__t", "cmp"), [n.left as Expression, lit(n.operator as string), n.right as Expression]);
+      }
+      return n;
+    }
+    case "Property": case "MethodDefinition": case "PropertyDefinition":
+      if (n.computed) n.key = rd(n.key as AnyNode) as AnyNode;
+      if (n.value) n.value = rd(n.value as AnyNode) as AnyNode;
+      return n;
+    default:
+      for (const key of Object.keys(n)) {
+        if (SKIP_KEYS.has(key)) continue;
+        const v = n[key];
+        if (Array.isArray(v)) n[key] = v.map((c) => (isNodeLike(c) ? rewriteReads(c, noWrap) : c));
+        else if (isNodeLike(v)) n[key] = rewriteReads(v, noWrap);
+      }
+      return n;
+  }
+}
+
+/** Assignment targets / binding patterns: never wrapped, but computed keys, receivers and defaults are reads. */
+function target(p: AnyNode, noWrap: boolean): AnyNode {
+  switch (p.type) {
+    case "Identifier": return p;
+    case "MemberExpression":
+      if ((p.object as AnyNode).type !== "Super") p.object = rewriteReads(p.object as AnyNode, noWrap);
+      if (p.computed) p.property = rewriteReads(p.property as AnyNode, noWrap);
+      return p;
+    case "ArrayPattern": p.elements = (p.elements as (AnyNode | null)[]).map((e) => (e ? target(e, noWrap) : e)); return p;
+    case "ObjectPattern":
+      for (const prop of p.properties as AnyNode[]) {
+        if (prop.type === "RestElement") prop.argument = target(prop.argument as AnyNode, noWrap);
+        else { if (prop.computed) prop.key = rewriteReads(prop.key as AnyNode, noWrap); prop.value = target(prop.value as AnyNode, noWrap); }
+      }
+      return p;
+    case "AssignmentPattern": p.left = target(p.left as AnyNode, noWrap); p.right = rewriteReads(p.right as AnyNode, noWrap); return p;
+    case "RestElement": p.argument = target(p.argument as AnyNode, noWrap); return p;
+    case "VariableDeclaration": for (const d of p.declarations as AnyNode[]) rewriteReads(d, noWrap); return p;
+    default: return rewriteReads(p, noWrap);
+  }
+}
+
 /** Instruments `source` (the user's code). Throws `InstrumentError` on a syntax error. */
 export function instrument(source: string): InstrumentResult {
   let ast: AnyNode;
@@ -315,6 +437,7 @@ export function instrument(source: string): InstrumentResult {
   functionCount = 0;
   gSeq = 0;
   const ctx: Ctx = { groups: [], inFunction: false };
+  ast = rewriteReads(ast);
   ast.body = transformStatements(ast.body as Statement[], ctx, { skipBlockNames: true });
   return { code: generate(ast as unknown as Node), functions: functionCount };
 }

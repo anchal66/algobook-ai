@@ -121,10 +121,10 @@ function finalize(t: Trace, expected?: string): Trace {
 
 /** Warms the Python runtime in the background (called when a Python problem is open and the page is idle). */
 export function warmPython(): void {
-  if (pending || workers.python) return;
-  const msg = request("python", "", "", "");
-  pending = { id: msg.id, lang: "python", timer: null, resolve: () => undefined, reject: () => undefined };
-  post("python", msg);
+  // fire-and-forget: not registered as `pending`, so a real run started meanwhile does not cancel (and kill)
+  // the warming worker — the worker reuses the same Pyodide load and its warm-up reply is ignored (id mismatch)
+  if (workers.python) return;
+  post("python", request("python", "", "", ""));
 }
 
 export function cancelTrace(): void {

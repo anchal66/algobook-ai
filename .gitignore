@@ -50,3 +50,6 @@ firebase-debug.log
 
 # AI evaluation output (Module 02)
 /eval-out/
+
+# self-hosted Pyodide (copied from node_modules by scripts/copy-pyodide.mjs)
+/public/pyodide/

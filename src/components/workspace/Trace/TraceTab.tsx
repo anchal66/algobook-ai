@@ -18,6 +18,7 @@ export function TraceTab() {
   const progress = useTrace((s) => s.progress);
   const error = useTrace((s) => s.error);
   const trace = useTrace((s) => s.trace);
+  const source = useTrace((s) => s.source);
   const language = useWorkspace((s) => s.language);
   const problem = useWorkspace((s) => s.problem);
   const { visualize } = useVisualize();
@@ -25,7 +26,8 @@ export function TraceTab() {
 
   if (narrow) return <Centered><ScanEye className="size-6 text-fg-3" /><p className="text-sm text-fg-2">The visualizer needs a wider screen.</p><p className="text-xs text-fg-3">Open this problem on a laptop or desktop to watch your code run.</p></Centered>;
   if (!problem) return <Centered><p className="text-sm text-fg-3">Load a problem first.</p></Centered>;
-  if (!canVisualize(language)) return <Centered><ScanEye className="size-6 text-fg-3" /><p className="text-sm text-fg-2">Visualize is available for Python and JavaScript.</p><p className="max-w-sm text-xs text-fg-3">Switch the language to watch your code run line by line. Java and C++ support is planned.</p></Centered>;
+  const watchingReference = trace !== null && source.kind === "reference";
+  if (!canVisualize(language) && !watchingReference && status !== "preparing" && status !== "loading" && status !== "running") return <Centered><ScanEye className="size-6 text-fg-3" /><p className="text-sm text-fg-2">Visualize is available for Python and JavaScript.</p><p className="max-w-sm text-xs text-fg-3">Switch the language to watch your code run line by line. Java and C++ support is planned — meanwhile, open <span className="font-medium text-fg-2">Solutions → Watch it run</span> to see the reference solution animated in Python or JavaScript.</p></Centered>;
 
   if (status === "preparing" || status === "loading" || status === "running") {
     return (

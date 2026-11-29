@@ -4,7 +4,7 @@ import { BrainCircuit, Flame, ShieldCheck, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/design/motion";
 
-export const metadata: Metadata = { title: "About", description: "About AlgoBook — the AI-verified coding practice platform by CognitiveSquad." };
+export const metadata: Metadata = { title: "About", description: "About AlgoBook — the AI-verified coding practice platform by CognitiveSquad.", alternates: { canonical: "/about" } };
 
 const PILLARS = [
   { icon: ShieldCheck, title: "Verified before you see it", text: "Every generated problem ships with a reference solution that is executed against every hidden test before it is saved. A broken driver never reaches your editor." },

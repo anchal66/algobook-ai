@@ -1,18 +1,22 @@
 "use client";
 /** Settings → Shortcuts (Module 03 §1.9 / W-22): rendered from the registry, platform-aware labels, per-shortcut toggles. */
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Switch } from "@/components/ui/switch";
 import { SHORTCUTS, SHORTCUT_GROUP_LABELS, comboLabel, isMac, type ShortcutGroup } from "@/lib/editor/shortcuts";
 import { useSettings } from "@/store/settings";
 import { Segmented } from "@/components/workspace/Settings/SettingRow";
+
+const noopSubscribe = () => () => undefined;
 
 const GROUPS: ShortcutGroup[] = ["general", "debug", "algobook"];
 
 export function ShortcutsSettings() {
   const toggles = useSettings((s) => s.shortcuts);
   const setShortcut = useSettings((s) => s.setShortcut);
-  const [platform, setPlatform] = useState<"mac" | "win">("mac");
-  useEffect(() => { setPlatform(isMac() ? "mac" : "win"); }, []);
+  // read once on the client (server render assumes mac); no state-in-effect round trip
+  const detected = useSyncExternalStore<"mac" | "win">(noopSubscribe, () => (isMac() ? "mac" : "win"), () => "mac");
+  const [choice, setPlatform] = useState<"mac" | "win" | null>(null);
+  const platform = choice ?? detected;
 
   return (
     <div>

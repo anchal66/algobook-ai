@@ -194,4 +194,108 @@ var twoSum = function(nums, target) {
     expect(l.inf).toEqual({ sp: "inf" });
     expect(l.nan).toEqual({ sp: "nan" });
   });
+
+  // ── Visualizer v2: reads and comparisons ─────────────────────────────────
+  it("records array reads used to fill a DP table", () => {
+    const user = `var twoSum = function(nums, target) {
+  const dp = new Array(6).fill(0);
+  dp[0] = 1; dp[1] = 1;
+  for (let i = 2; i <= 5; i++) {
+    dp[i] = dp[i - 1] + dp[i - 2];
+  }
+  return [dp[5], 0];
+};`;
+    const { trace } = run(user);
+    expect(trace.exception).toBeNull();
+    expect(trace.stdout).toBe("[8,0]\n");
+    const reads = trace.steps.filter((s) => s.reads?.some((r) => r.k === 3) && s.reads?.some((r) => r.k === 2));
+    expect(reads.length).toBeGreaterThan(0);
+    // length reads are not recorded as cell reads
+    expect(trace.steps.flatMap((s) => s.reads ?? []).some((r) => r.k === "length")).toBe(false);
+    const cmps = trace.steps.flatMap((s) => s.cmp ?? []);
+    expect(cmps.some((c) => c.op === "<=" && c.l === 2 && c.r === 5 && c.res === true)).toBe(true);
+    expect(cmps.some((c) => c.op === "<=" && c.l === 6 && c.res === false)).toBe(true);
+  });
+
+  it("records Map.has / Map.get as membership checks and reads", () => {
+    const user = `var twoSum = function(nums, target) {
+  const seen = new Map();
+  for (let i = 0; i < nums.length; i++) {
+    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i];
+    seen.set(nums[i], i);
+  }
+  return [];
+};`;
+    const { trace } = run(user);
+    expect(trace.stdout).toBe("[0,1]\n");
+    const cmps = trace.steps.flatMap((s) => s.cmp ?? []);
+    expect(cmps.some((c) => c.op === "in" && c.l === 7 && c.res === false)).toBe(true);
+    expect(cmps.some((c) => c.op === "in" && c.l === 2 && c.res === true)).toBe(true);
+    expect(trace.steps.flatMap((s) => s.reads ?? []).some((r) => r.k === 2)).toBe(true);
+  });
+
+  it("keeps this-binding, assignment targets, optional chains and private fields working", () => {
+    const user = `class Box { #v = 1; constructor() { this.items = [3, 1, 2]; } get v() { return this.#v; } swap(i, j) { [this.items[i], this.items[j]] = [this.items[j], this.items[i]]; return this; } }
+var twoSum = function(nums, target) {
+  const b = new Box().swap(0, 2);
+  b.items[1] += 5;
+  b.items[0]++;
+  const o = { a: { c: 4 } };
+  const x = o?.a?.c ?? 0;
+  delete o.a;
+  const s = new Set([1]);
+  return [b.items[0] + b.v, b.items[1] + x + (s.has(1) ? 1 : 0)];
+};`;
+    const { trace } = run(user);
+    expect(trace.exception).toBeNull();
+    expect(trace.stdout).toBe("[4,11]\n");
+  });
+
+  it("records node field reads for linked lists", () => {
+    const driver = `
+class ListNode { constructor(val, next = null) { this.val = val; this.next = next; } }
+const head = new ListNode(1, new ListNode(2, new ListNode(3)));
+let r = reverseList(head);
+const out = []; while (r) { out.push(r.val); r = r.next; }
+console.log("[" + out.join(",") + "]");
+`;
+    const user = `var reverseList = function(head) {
+  let prev = null, curr = head;
+  const first = head;
+  while (curr !== null) {
+    const nxt = curr.next;
+    curr.next = prev;
+    prev = curr;
+    curr = nxt;
+  }
+  return prev;
+};`;
+    const { trace } = run(user, driver, "");
+    expect(trace.stdout).toBe("[3,2,1]\n");
+    expect(trace.steps.flatMap((s) => s.reads ?? []).some((r) => r.k === "next")).toBe(true);
+    expect(trace.steps.flatMap((s) => s.cmp ?? []).some((c) => c.op === "!==" && c.r === null && c.res === false)).toBe(true);
+  });
+
+  it("keeps the native error message for reads of null", () => {
+    const user = `var twoSum = function(nums, target) { const node = null; return [node.val]; };`;
+    const { trace } = run(user);
+    expect(trace.exception?.type).toBe("TypeError");
+    expect(trace.exception?.message).toContain("reading 'val'");
+  });
+
+  it("describes comparison operands without running user toString", () => {
+    const user = `var twoSum = function(nums, target) {
+  let calls = 0;
+  const loud = { toString() { calls++; return "x"; } };
+  const arr = [loud, loud];
+  const ok = [arr][0] !== [1, 2] && new Map([[1, 2]]) !== null;
+  return [ok ? 1 : 0, calls];
+};`;
+    const { trace } = run(user);
+    expect(trace.exception).toBeNull();
+    expect(trace.stdout).toBe("[1,0]\n");
+    const reprs = trace.steps.flatMap((s) => s.cmp ?? []).flatMap((c) => [c.l, c.r]).filter((v): v is { sp: "repr"; v: string } => typeof v === "object" && v !== null && "sp" in v && v.sp === "repr").map((v) => v.v);
+    expect(reprs).toContain("Array(len=2)");
+  });
 });
+

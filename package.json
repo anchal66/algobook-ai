@@ -29,7 +29,9 @@
     "qa:lighthouse": "node scripts/qa-lighthouse.mjs",
     "room:smoke": "NODE_OPTIONS=--conditions=react-server tsx scripts/room-smoke.ts",
     "openai:check": "NODE_OPTIONS=--conditions=react-server tsx scripts/openai-check.ts",
-    "rooms:inspect": "NODE_OPTIONS=--conditions=react-server tsx scripts/rooms-inspect.ts"
+    "rooms:inspect": "NODE_OPTIONS=--conditions=react-server tsx scripts/rooms-inspect.ts",
+    "predev": "node scripts/copy-pyodide.mjs",
+    "prebuild": "node scripts/copy-pyodide.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -60,14 +62,14 @@
     "cmdk": "^1.1.1",
     "date-fns": "^4.4.0",
     "firebase": "^12.18.0",
-    "firebase-admin": "^14.3.0",
+    "firebase-admin": "^14.5.1",
     "framer-motion": "^13.2.0",
     "katex": "^0.18.7",
     "lucide-react": "^1.42.0",
     "monaco-emacs": "^0.3.0",
     "monaco-vim": "^0.4.4",
     "nanoid": "^6.0.1",
-    "next": "^16.3.4",
+    "next": "^16.4.6",
     "next-themes": "^0.4.6",
     "openai": "^7.10.0",
     "pyodide": "^314.0.7",
@@ -83,7 +85,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
     "three": "^0.185.1",
-    "zod": "^4.5.4",
+    "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
@@ -98,7 +100,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "axe-core": "^4.13.0",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.3.4",
+    "eslint-config-next": "^16.4.6",
     "jsdom": "^28.1.0",
     "lighthouse": "^12.8.2",
     "puppeteer-core": "^25.10.0",
@@ -114,6 +116,10 @@
   "overrides": {
     "jwks-rsa": {
       "jose": "^5.10.0"
-    }
+    },
+    "@grpc/grpc-js": "^1.14.7",
+    "katex": "$katex",
+    "monaco-editor": "0.55.1",
+    "dompurify": "^3.5.0"
   }
 }

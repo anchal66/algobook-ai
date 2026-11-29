@@ -225,13 +225,15 @@ export const rooms = {
   postEvents: (id: string, events: { type: string; at: number; meta?: Record<string, unknown>; clientSeq: number; sessionId?: string }[]) =>
     apiFetch<{ violations: { count: number; byType: Record<string, number>; penaltyPct: number }; score: { raw: number; final: number; solved: number; penaltyPct: number }; spam: boolean }>(`/api/rooms/${id}/events`, { method: "POST", body: { events } }),
   waive: (id: string, uid: string, problemId: string) => apiFetch<{ ok: true }>(`/api/rooms/${id}/waive`, { method: "POST", body: { uid, problemId } }),
-  chat: (id: string, after = 0) => apiFetch<{ messages: RoomChatDTO[] }>(`/api/rooms/${id}/chat?after=${after}`),
+  /** `after` = the last `seq` read; the reply's `cursor` is where the next poll resumes. */
+  chat: (id: string, after = 0) => apiFetch<{ messages: RoomChatDTO[]; cursor?: number }>(`/api/rooms/${id}/chat?after=${after}`),
   postChat: (id: string, text: string) => apiFetch<{ message: RoomChatDTO }>(`/api/rooms/${id}/chat`, { method: "POST", body: { text } }),
   skip: (id: string, index: number) => apiFetch<{ unlockedIndex: number }>(`/api/rooms/${id}/problems/${index}`, { method: "POST" }),
   budget: () => apiFetch<{ remaining: number | null; cap: number; reserve: number; date: string }>("/api/judge/budget"),
 };
 export interface RoomEventDTO { id?: string; uid?: string; type: string; at: string; penaltyPct: number; meta: Record<string, unknown> }
-export interface RoomChatDTO { id: string; uid: string; username: string; displayName: string; text: string; at: string }
+/** `seq`: monotonic per-room sequence (allocated with the write), used for gap-free polling. */
+export interface RoomChatDTO { id: string; uid: string; username: string; displayName: string; text: string; at: string; seq?: number }
 export interface RoomResults {
   room: { id: string; name: string; description: string; avatar: { icon: string; hue: number }; status: string; hostUid: string; host: { username: string; displayName: string; photoURL: string }; startedAt: string | null; endsAt: string | null; finishedAt: string | null; settings: RoomSettings; problemSet: RoomProblemDTO[]; finalised: { similarityChecked: boolean; ratingsApplied: boolean; rankedCount: number }; rematchOf: string | null; capacityHit: boolean };
   standings: LeaderboardRowDTO[];

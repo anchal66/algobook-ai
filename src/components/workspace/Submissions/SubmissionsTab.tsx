@@ -37,15 +37,28 @@ export function SubmissionsTab({ onLoadCode }: { onLoadCode: (code: string) => v
     }
   }, [problem, cursor]);
 
-  useEffect(() => { setSelected(null); setItems(null); void load(false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [problem?.id, submittedAt]);
+  // reset when the problem or a new submission changes the list (adjust-state-during-render pattern), then load
+  const listKey = `${problem?.id ?? ""}:${submittedAt ?? ""}`;
+  const [shownKey, setShownKey] = useState(listKey);
+  if (shownKey !== listKey) { setShownKey(listKey); setSelected(null); setItems(null); }
+  useEffect(() => { void load(false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [listKey]);
 
   if (!problem) return null;
   if (selected) return <SubmissionDetail id={selected} onBack={() => setSelected(null)} onLoaded={onLoadCode} />;
 
+  // error first: a failed first load leaves `items` null and must not spin forever
+  if (error && !items?.length) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center" role="alert">
+        <p className="text-sm text-fg-1">Could not load your submissions</p>
+        <p className="max-w-sm text-xs text-fg-3">{error}</p>
+        <button type="button" onClick={() => void load(false)} disabled={loading} className="mt-1 h-8 rounded-[6px] bg-ws-chip px-3 text-xs text-fg-1 hover:bg-ws-hover disabled:opacity-60">{loading ? <Loader2 className="size-3.5 animate-spin" /> : "Try again"}</button>
+      </div>
+    );
+  }
   if (items === null) {
     return <div className="space-y-2 p-4" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="ws-shimmer h-10 rounded-[6px]" />)}</div>;
   }
-  if (error) return <div className="p-4 text-sm text-wrong" role="alert">{error}</div>;
   if (!items.length) {
     return <div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center"><p className="text-sm text-fg-1">No submissions yet</p><p className="text-xs text-fg-3">Submit your solution to see it here.</p></div>;
   }
@@ -73,6 +86,7 @@ export function SubmissionsTab({ onLoadCode }: { onLoadCode: (code: string) => v
           ))}
         </tbody>
       </table>
+      {error && <p className="px-4 pt-3 text-xs text-wrong" role="alert">{error}</p>}
       {cursor && (
         <div className="p-3 text-center">
           <button type="button" onClick={() => void load(true)} disabled={loading} className="h-8 rounded-[6px] bg-ws-chip px-3 text-xs text-fg-1 hover:bg-ws-hover disabled:opacity-60">{loading ? <Loader2 className="size-3.5 animate-spin" /> : "Load more"}</button>

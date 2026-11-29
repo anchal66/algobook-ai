@@ -13,7 +13,7 @@ import { useSettings } from "@/store/settings";
 import { useProblemLoader } from "@/components/workspace/hooks/useProblemLoader";
 import { useAutosave } from "@/components/workspace/hooks/useAutosave";
 import { useRunSubmit } from "@/components/workspace/hooks/useRunSubmit";
-import { useVisualize } from "@/components/workspace/hooks/useVisualize";
+import { useVisualize, stopVisualize } from "@/components/workspace/hooks/useVisualize";
 import { useNextProblem } from "@/components/workspace/hooks/useNextProblem";
 import { useShortcuts } from "@/components/workspace/hooks/useShortcuts";
 import { useMediaQuery } from "@/components/workspace/hooks/useMediaQuery";
@@ -135,7 +135,7 @@ export function Workspace({ problemId, projectId, room = null }: WorkspaceProps)
 
   // A new problem invalidates the previous trace.
   const problemKey = useWorkspace((s) => s.problem?.id ?? null);
-  useEffect(() => { useTrace.getState().reset(); }, [problemKey]);
+  useEffect(() => { stopVisualize(); useTrace.getState().reset(); return () => stopVisualize(); }, [problemKey]);
 
   useShortcuts({
     run: () => void run(),

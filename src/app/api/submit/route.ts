@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
 import { handler } from "@/lib/api/handler";
 import { ApiError } from "@/lib/api/errors";
@@ -12,7 +12,8 @@ import { consumeQuotaInTx } from "@/lib/auth/quotas";
 import { applySubmissionToStatsInTx } from "@/lib/practice/stats";
 import { getAchievement } from "@/lib/practice/achievements";
 import { LanguageSchema, SubmissionSchema, serialize, todayKey, type Language } from "@/lib/data/schema";
-import { judgeSubmission, redactForClient } from "@/lib/judge/service";
+import { judgeSubmission, redactFailedCase, redactForClient } from "@/lib/judge/service";
+import { assertNotLiveContestProblem } from "@/lib/practice/restricted";
 
 export const maxDuration = 60;
 const SAMPLE_CAP = 500;
@@ -51,6 +52,7 @@ function appendSample(samples: number[] | undefined, v: number): number[] {
 export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema }, async ({ user, body }) => {
   const p = await problems.resolve(body.problemId);
   if (!p || p.status === "draft") throw ApiError.notFound("Problem not found");
+  await assertNotLiveContestProblem(user.uid, p.id);
   if (!p.languages.includes(body.language)) throw new ApiError(409, "LANGUAGE_NOT_READY", `${body.language} is not available for this problem yet`);
   const [tests, drivers] = await Promise.all([problems.getPrivateTests(p.id), problems.getDrivers(p.id)]);
   if (!tests || !drivers) throw ApiError.internal("Problem is missing private data");
@@ -77,6 +79,9 @@ export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema
 
   const subRef = submissions.newRef();
   const problemRef = adminDb.collection("problems").doc(p.id);
+  // Small per-problem perf doc (counts, Beats-% samples, rating mirror): the transaction reads this instead of the
+  // problem doc (which carries the embedding and statement), so submits stay cheap and contend less.
+  const perfRef = problemRef.collection("stats").doc("perf");
   const userRef = adminDb.collection("users").doc(user.uid);
   const achievementsRef = adminDb.collection("achievements").doc(user.uid);
   const activityRef = activity.ref(user.uid, today);
@@ -84,12 +89,16 @@ export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema
   const itemRef = projectRef ? projectRef.collection("items").doc(p.id) : null;
 
   const outcome = await adminDb.runTransaction(async (tx) => {
-    const [problemSnap, userSnap, achSnap, actSnap, projectSnap, itemSnap] = await Promise.all([
-      tx.get(problemRef), tx.get(userRef), tx.get(achievementsRef), tx.get(activityRef), projectRef ? tx.get(projectRef) : null, itemRef ? tx.get(itemRef) : null,
+    const [perfSnap, userSnap, achSnap, actSnap, projectSnap, itemSnap] = await Promise.all([
+      tx.get(perfRef), tx.get(userRef), tx.get(achievementsRef), tx.get(activityRef), projectRef ? tx.get(projectRef) : null, itemRef ? tx.get(itemRef) : null,
     ]);
     if (!userSnap.exists) throw ApiError.unauthenticated();
-    const problemData = problemSnap.data() ?? {};
-    const stats = (problemData.stats ?? {}) as { attempts?: number; accepted?: number; runtimeSamples?: Record<string, number[]>; memorySamples?: Record<string, number[]>; avgRuntimeMs?: Record<string, number> };
+    // first submit after the 2026-11-30 split: seed the perf doc from the problem doc's legacy stats
+    const legacy = p.stats as { attempts?: number; accepted?: number; runtimeSamples?: Record<string, number[]>; memorySamples?: Record<string, number[]> };
+    const migrating = !perfSnap.exists;
+    const stats = (perfSnap.exists ? perfSnap.data() : { attempts: legacy.attempts ?? 0, accepted: legacy.accepted ?? 0, runtimeSamples: legacy.runtimeSamples ?? {}, memorySamples: legacy.memorySamples ?? {}, rating: p.rating }) as {
+      attempts?: number; accepted?: number; runtimeSamples?: Record<string, number[]>; memorySamples?: Record<string, number[]>; rating?: number;
+    };
 
     const beatsRuntimePct = accepted ? beats(stats.runtimeSamples?.[lang], result.runtimeMs) : null;
     const beatsMemoryPct = accepted ? beats(stats.memorySamples?.[lang], result.memoryKb) : null;
@@ -97,7 +106,8 @@ export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema
     const doc = SubmissionSchema.parse({
       uid: user.uid, projectId: project?.id ?? null, problemId: p.id, language: lang, code: body.code,
       verdict: result.verdict, passed: result.passed, total: result.total,
-      failedCase: result.failedCase ? { index: result.failedCase.index, input: result.failedCase.input, expected: result.failedCase.expected ?? "", actual: result.failedCase.actual, stderr: result.failedCase.stderr } : null,
+      // stored already redacted: GET /api/submissions/:id must never return hidden test data either
+      failedCase: result.failedCase ? redactFailedCase({ index: result.failedCase.index, input: result.failedCase.input, expected: result.failedCase.expected ?? "", actual: result.failedCase.actual, stderr: result.failedCase.stderr }, p.sampleTests.length) : null,
       compileOutput: result.compileOutput,
       runtimeMs: result.runtimeMs, memoryKb: result.memoryKb, beatsRuntimePct, beatsMemoryPct,
       attemptNumber, hintsUsed: body.meta.hintsUsed, editorialViewed: body.meta.editorialViewed,
@@ -106,15 +116,21 @@ export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema
     });
     tx.set(subRef, doc);
 
-    // problems.stats
+    // problems.stats — counters by increment (no read of the problem doc); samples + exact counts live in the perf doc
     const attempts = (stats.attempts ?? 0) + 1;
     const acceptedCount = (stats.accepted ?? 0) + (accepted ? 1 : 0);
-    const problemUpdate: Record<string, unknown> = { "stats.attempts": attempts, "stats.accepted": acceptedCount, "stats.acceptanceRate": Math.round((1000 * acceptedCount) / attempts) / 10 };
+    const problemUpdate: Record<string, unknown> = {
+      "stats.attempts": migrating ? attempts : FieldValue.increment(1),
+      "stats.accepted": migrating ? acceptedCount : FieldValue.increment(accepted ? 1 : 0),
+      "stats.acceptanceRate": Math.round((1000 * acceptedCount) / attempts) / 10,
+    };
+    if (migrating) { problemUpdate["stats.runtimeSamples"] = FieldValue.delete(); problemUpdate["stats.memorySamples"] = FieldValue.delete(); }
+    const perfUpdate: Record<string, unknown> = { attempts, accepted: acceptedCount, runtimeSamples: stats.runtimeSamples ?? {}, memorySamples: stats.memorySamples ?? {} };
     if (accepted) {
       const rs = appendSample(stats.runtimeSamples?.[lang], result.runtimeMs);
       const ms = appendSample(stats.memorySamples?.[lang], result.memoryKb);
-      problemUpdate[`stats.runtimeSamples.${lang}`] = rs;
-      problemUpdate[`stats.memorySamples.${lang}`] = ms;
+      perfUpdate.runtimeSamples = { ...(stats.runtimeSamples ?? {}), [lang]: rs };
+      perfUpdate.memorySamples = { ...(stats.memorySamples ?? {}), [lang]: ms };
       problemUpdate[`stats.avgRuntimeMs.${lang}`] = Math.round(rs.reduce((a, b) => a + b, 0) / rs.length);
     }
 
@@ -136,11 +152,12 @@ export const POST = handler({ evt: "submit", feature: "submit", body: BodySchema
     }, {
       submissionId: subRef.id, problemId: p.id, accepted, firstAccept, alreadyAccepted, attemptNumber,
       difficulty: p.difficulty, tags: p.tags, language: lang, timeSpentSec: body.meta.timeSpentSec, hintsUsed: body.meta.hintsUsed,
-      runCount: body.meta.runCount, editorialViewed: body.meta.editorialViewed, problemRating: (problemData.rating as number) ?? p.rating,
+      runCount: body.meta.runCount, editorialViewed: body.meta.editorialViewed, problemRating: stats.rating ?? p.rating,
       isDailyChallenge, localHour: body.meta.localHour, templateCompleted,
     });
     // the engine writes `rating` on the problem; fold the stats update into the same write
     tx.update(problemRef, problemUpdate);
+    tx.set(perfRef, { ...perfUpdate, rating: engine.rating?.problem ?? stats.rating ?? p.rating, updatedAt: Timestamp.now() });
 
     activity.recordInTx(tx, user.uid, today, {
       submissions: 1, accepted: accepted ? 1 : 0, timeSpentSec: body.meta.timeSpentSec, xpEarned: engine.xpEarned,

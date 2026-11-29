@@ -53,6 +53,22 @@ export class BudgetSkipped extends Error {
 }
 
 /** Reserves one batch. Throws `BudgetSkipped` for background work near the floor, 503 for users at the cap. */
+/** Pure admission rule (unit-tested): background work stops `USER_RESERVE` batches early; cap 0 = unlimited. */
+export function admitBatch(used: number, cap: number, priority: BatchPriority): "ok" | "skip" | "busy" {
+  if (cap <= 0) return "ok";
+  const limit = priority === "background" ? Math.max(0, cap - USER_RESERVE) : cap;
+  if (used < limit) return "ok";
+  return priority === "background" ? "skip" : "busy";
+}
+
+/** Pure remaining-budget numbers for the admin panel (unit-tested). */
+export function budgetRemaining(used: number, cap: number): { remaining: number; backgroundRemaining: number } {
+  return {
+    remaining: cap > 0 ? Math.max(0, cap - used) : Infinity,
+    backgroundRemaining: cap > 0 ? Math.max(0, cap - USER_RESERVE - used) : Infinity,
+  };
+}
+
 export async function reserveBatch(priority: BatchPriority = currentPriority()): Promise<{ used: number; cap: number }> {
   const cap = dailyCap();
   const today = todayKey();
@@ -60,13 +76,9 @@ export async function reserveBatch(priority: BatchPriority = currentPriority()):
     const snap = await tx.get(REF());
     const d = snap.data() ?? {};
     const used = d.date === today ? Number(d.batches ?? 0) : 0;
-    if (cap > 0) {
-      const limit = priority === "background" ? Math.max(0, cap - USER_RESERVE) : cap;
-      if (used >= limit) {
-        if (priority === "background") throw new BudgetSkipped(used, cap);
-        throw new ApiError(503, "UPSTREAM", JUDGE_BUSY_MESSAGE, { code: "JUDGE_BUDGET", used, cap });
-      }
-    }
+    const decision = admitBatch(used, cap, priority);
+    if (decision === "skip") throw new BudgetSkipped(used, cap);
+    if (decision === "busy") throw new ApiError(503, "UPSTREAM", JUDGE_BUSY_MESSAGE, { code: "JUDGE_BUDGET", used, cap });
     if (d.date === today) tx.update(REF(), { batches: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() });
     else tx.set(REF(), { date: today, batches: 1, updatedAt: FieldValue.serverTimestamp() });
     return { used: used + 1, cap };
@@ -83,8 +95,7 @@ export async function budgetStatus(): Promise<BudgetStatus> {
   const used = d.date === today ? Number(d.batches ?? 0) : 0;
   return {
     date: today, used, cap, reserve: USER_RESERVE,
-    remaining: cap > 0 ? Math.max(0, cap - used) : Infinity,
-    backgroundRemaining: cap > 0 ? Math.max(0, cap - USER_RESERVE - used) : Infinity,
+    ...budgetRemaining(used, cap),
   };
 }
 

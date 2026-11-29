@@ -86,7 +86,7 @@ export function AnimatedNumber({ value, format, className, duration = 0.6 }: { v
   const fromRef = useRef(0);
   useEffect(() => {
     if (!inView) return;
-    if (reduce) { setShown(value); fromRef.current = value; return; }
+    if (reduce) { fromRef.current = value; return; } // rendered directly below, no animation state needed
     const from = fromRef.current, start = performance.now(), ms = duration * 1000;
     let raf = 0;
     const tick = (now: number) => {
@@ -97,7 +97,7 @@ export function AnimatedNumber({ value, format, className, duration = 0.6 }: { v
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [inView, value, reduce, duration]);
-  return <span ref={ref} className={cn("tabular", className)}>{fmt(inView ? shown : reduce ? value : 0)}</span>;
+  return <span ref={ref} className={cn("tabular", className)}>{fmt(reduce ? value : inView ? shown : 0)}</span>;
 }
 
 // ── PageTransition ──────────────────────────────────────────────────────────

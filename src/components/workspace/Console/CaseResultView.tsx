@@ -28,6 +28,14 @@ export function CaseResultView({ params, result, custom, hidden }: CaseResultVie
   const inputs = toHuman(params, result.input);
   const isCE = result.status === "CE";
   const isRE = result.status === "RE" || result.status === "MLE" || result.status === "IE";
+  if (hidden && !isCE && !result.input && !result.actual) {
+    return (
+      <div className="rounded-[8px] bg-fg-1/[0.05] px-3 py-2.5 text-sm text-fg-2" role="note">
+        <p className="font-medium text-fg-1">Failed on a hidden test (#{result.index + 1}).</p>
+        <p className="mt-0.5 text-xs text-fg-3">Hidden tests stay private so they keep measuring your solution fairly. Re-check edge cases (empty input, duplicates, negatives, the largest sizes) and try them as custom test cases.</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       {isCE && result.compileOutput && (
