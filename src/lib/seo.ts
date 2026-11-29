@@ -16,8 +16,11 @@ export function plainText(md: string, max = 158): string {
     .replace(/`([^`]*)`/g, "$1")
     .replace(/<[^>]+>/g, " ")
     .replace(/\\(le|leq)\b/g, "≤").replace(/\\(ge|geq)\b/g, "≥").replace(/\\times\b/g, "×").replace(/\\[a-zA-Z]+/g, "")
-    .replace(/[#>*_~|]/g, " ")
+    .replace(/(\*\*|__|\*|~~)(?=\S)|(?<=\S)(\*\*|__|\*|~~)/g, "") // emphasis markers: drop, do not leave spaces
+    .replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s.,;:!?)]|$)/g, "$1$2") // _emphasis_ (snake_case_names stay)
+    .replace(/[#>*~|]/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/\s+([.,;:!?)])/g, "$1")
     .trim();
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);

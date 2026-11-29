@@ -11,6 +11,9 @@ describe("seo", () => {
     expect(short.length).toBeLessThanOrEqual(60);
     expect(short.endsWith("…")).toBe(true);
   });
+  it("drops emphasis markers without leaving a space before punctuation", () => {
+    expect(plainText("Return **indices** that add up to **target**. Keep snake_case_names and *one* _two_.")).toBe("Return indices that add up to target. Keep snake_case_names and one two.");
+  });
   it("builds a title and a description under ~160 characters", () => {
     expect(problemTitle(p)).toBe("Two Sum — Easy coding problem");
     const d = problemDescription(p);
