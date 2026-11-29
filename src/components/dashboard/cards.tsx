@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DifficultyBadge } from "@/components/ui/badge";
-import { Sparkline } from "@/components/charts";
+import { Sparkline } from "@/components/charts/Sparkline"; // direct path: the barrel re-exports recharts charts
 import { AnimatedNumber } from "@/components/design/motion";
 import type { ContinueItem, DailyResponse } from "@/lib/app/api";
 import type { MeResponse } from "@/lib/workspace/types";

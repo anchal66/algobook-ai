@@ -35,7 +35,7 @@ export const POST = handler({ evt: "problems.trace_explain", feature: "visualize
         problem: { title: p.title, difficulty: p.difficulty, tags: p.tags, statementMd: p.statementMd, constraints: p.constraints, functionName: p.functionName, returnType: p.returnType, params: p.params },
         language: body.language, code: body.code, caseInput: body.caseInput, expected: body.expected, question: body.question, windowText: body.windowText,
       });
-      const res = await aiStream({ purpose: "trace_explain", instructions: TRACE_EXPLAIN_INSTRUCTIONS, input, uid: user.uid, problemId: p.id }, (delta) => send("delta", { text: delta }));
+      const res = await aiStream({ purpose: "trace_explain", instructions: TRACE_EXPLAIN_INSTRUCTIONS, input, uid: user.uid, problemId: p.id, tags: { feature: "visualizer_explain", question: body.question, language: body.language } }, (delta) => send("delta", { text: delta }));
       await Promise.all([consumeQuota(user.uid, "visualizeExplain"), cache.set(key, res.text, res.model, { problemId: p.id, uid: user.uid })]);
       send("done", { text: res.text, cached: false, ...(user.isAdmin ? { costUsd: res.costUsd } : {}) });
     } catch (e) {

@@ -22,6 +22,16 @@ export const metadata: Metadata = {
   openGraph: { title: "AlgoBook — AI coding interview practice", description, url: siteUrl, siteName: "AlgoBook", locale: "en_US", type: "website" },
   twitter: { card: "summary_large_image", title: "AlgoBook — AI coding interview practice", description },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-video-preview": -1, "max-image-preview": "large", "max-snippet": -1 } },
+  // Search Console / Bing Webmaster ownership tokens (set in the deployment env when registering the site)
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION ? {
+    verification: {
+      ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION } : {}),
+      ...(process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION ? { other: { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION } } : {}),
+    },
+  } : {}),
+  authors: [{ name: "CognitiveSquad" }],
+  creator: "CognitiveSquad",
+  publisher: "CognitiveSquad",
   category: "education",
 };
 

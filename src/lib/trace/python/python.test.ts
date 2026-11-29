@@ -163,4 +163,122 @@ print("[" + ",".join(map(str, out)) + "]")
     expect(l.inf).toEqual({ sp: "inf" });
     expect(l.big).toEqual({ sp: "bigint", v: BigInt(2) ** BigInt(70) + "" });
   });
+
+  // ── Visualizer v2: reads and comparisons ─────────────────────────────────
+  it("records DP reads: dp[i] is written from dp[i-1] and dp[i-2]", () => {
+    const user = `class Solution:
+    def twoSum(self, nums, target):
+        n = 5
+        dp = [0] * (n + 1)
+        dp[0], dp[1] = 1, 1
+        for i in range(2, n + 1):
+            dp[i] = dp[i - 1] + dp[i - 2]
+        return [dp[n], 0]
+`;
+    const t = runPy(user);
+    expect(t.stdout).toBe("[8,0]\n");
+    const dpRef = (() => { for (let i = t.steps.length - 1; i >= 0; i--) { const st = replay(t, i); const v = st.locals[String(st.stack[0]?.id)]?.dp; if (v && typeof v === "object" && "ref" in v) return v.ref; } return null; })();
+    expect(dpRef).not.toBeNull();
+    // the step after "dp[i] = dp[i-1] + dp[i-2]" for i = 4 reads indices 3 and 2
+    const withReads = t.steps.filter((s) => s.reads?.some((r) => r.id === dpRef && r.k === 3) && s.reads?.some((r) => r.id === dpRef && r.k === 2));
+    expect(withReads.length).toBeGreaterThan(0);
+    // and range(2, n + 1) loop: no compare noise from untouched code, but the trace is still exact
+    expect(t.exception).toBeNull();
+  });
+
+  it("records comparisons including membership tests", () => {
+    const user = `class Solution:
+    def twoSum(self, nums, target):
+        seen = {}
+        for i, x in enumerate(nums):
+            if target - x in seen:
+                return [seen[target - x], i]
+            seen[x] = i
+        return []
+`;
+    const t = runPy(user);
+    expect(t.stdout).toBe("[0,1]\n");
+    const cmps = t.steps.flatMap((s) => s.cmp ?? []);
+    expect(cmps.some((c) => c.op === "in" && c.l === 7 && c.res === false)).toBe(true);
+    expect(cmps.some((c) => c.op === "in" && c.l === 2 && c.res === true)).toBe(true);
+    const inCmp = cmps.find((c) => c.op === "in")!;
+    expect(typeof inCmp.r === "object" && inCmp.r !== null && "ref" in inCmp.r).toBe(true);
+  });
+
+  it("records node field reads and keeps class bodies working (no name mangling)", () => {
+    const driver = `
+class ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+head = ListNode(1, ListNode(2))
+print(Solution().count(head))
+`;
+    const user = `class Solution:
+    def __init__(self):
+        self.memo = {}
+    def count(self, head):
+        first = head
+        n = 0
+        while head is not None:
+            n += 1
+            self.memo[n] = head.val
+            head = head.next
+        return n + self.memo.get(1, 0)
+`;
+    const t = runPy(user, driver, "");
+    expect(t.exception).toBeNull();
+    expect(t.stdout).toBe("3\n");
+    const reads = t.steps.flatMap((s) => s.reads ?? []);
+    expect(reads.some((r) => r.k === "next")).toBe(true);
+    expect(reads.some((r) => r.k === "val")).toBe(true);
+    const cmps = t.steps.flatMap((s) => s.cmp ?? []);
+    expect(cmps.some((c) => c.op === "is not" && c.r === null)).toBe(true);
+  });
+
+  it("tags deques and keeps 2-D / augmented assignment targets intact", () => {
+    const user = `class Solution:
+    def twoSum(self, nums, target):
+        q = deque([1])
+        q.append(2)
+        q.popleft()
+        grid = [[0] * 3 for _ in range(2)]
+        grid[1][2] = 5
+        grid[1][2] += 1
+        c = {}
+        c["a"] = c.get("a", 0) + 1
+        return [grid[1][2], c["a"]]
+`;
+    const t = runPy(user);
+    expect(t.exception).toBeNull();
+    expect(t.stdout).toBe("[6,1]\n");
+    const end = replay(t, t.steps.length - 1);
+    const l = end.locals[String(end.stack[0].id)];
+    const q = end.heap[(l.q as { ref: string }).ref] as Extract<HeapObj, { t: "list" }>;
+    expect(q.cls).toBe("deque");
+    expect(q.items).toEqual([2]);
+  });
+
+  it("describes comparison operands in O(1) without user __repr__, and survives huge ints", () => {
+    const user = `class Solution:
+    def twoSum(self, nums, target):
+        class Loud:
+            def __repr__(self):
+                raise RuntimeError("repr must not be called")
+        big = [0] * 100000
+        ok = Loud() is not None and big != [1]
+        huge = 10 ** 5000
+        return [1 if ok and huge > 0 else 0, 0]
+`;
+    const t = runPy(user);
+    expect(t.exception).toBeNull();
+    expect(t.stdout).toBe("[1,0]\n");
+    const reprs = t.steps.flatMap((s) => s.cmp ?? []).flatMap((c) => [c.l, c.r]).filter((v): v is { sp: "repr"; v: string } => typeof v === "object" && v !== null && "sp" in v && v.sp === "repr").map((v) => v.v);
+    expect(reprs.some((r) => r === "Loud object")).toBe(true);
+    expect(reprs.some((r) => r === "list(len=1)")).toBe(true);
+    const end = replay(t, t.steps.length - 1);
+    const l = end.locals[String(end.stack[0].id)];
+    expect(l.huge).toEqual({ sp: "bigint", v: expect.stringMatching(/^<\d+-bit integer>$/) });
+  });
 });
+

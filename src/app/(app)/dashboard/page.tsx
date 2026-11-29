@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Badge, DifficultyBadge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ActivityHeatmap } from "@/components/charts";
+import { ActivityHeatmap } from "@/components/charts/ActivityHeatmap"; // direct path keeps recharts off this route
 import { Reveal } from "@/components/design/motion";
 import { ContinueCard, DailyCard, RatingCard, StreakCard } from "@/components/dashboard/cards";
 import { Onboarding } from "@/components/dashboard/Onboarding";

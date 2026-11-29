@@ -231,11 +231,11 @@ export async function aiStream(o: Omit<AiCallOptions<string>, "schema" | "schema
       else if (ev.type === "error") throw new AiError(ev.message ?? "Stream error", "upstream");
     }
   } catch (e) {
-    logUsage({ purpose: o.purpose, model, usage, costUsd: estimateCost(model, usage), latencyMs: Date.now() - started, uid: o.uid, problemId: o.problemId, ok: false, error: (e as Error).message?.slice(0, 300) });
+    logUsage({ purpose: o.purpose, model, usage, costUsd: estimateCost(model, usage), latencyMs: Date.now() - started, uid: o.uid, problemId: o.problemId, ok: false, error: (e as Error).message?.slice(0, 300), tags: o.tags });
     throw e;
   }
   const costUsd = estimateCost(model, usage);
-  logUsage({ purpose: o.purpose, model, usage, costUsd, latencyMs: Date.now() - started, uid: o.uid, problemId: o.problemId, ok: true });
+  logUsage({ purpose: o.purpose, model, usage, costUsd, latencyMs: Date.now() - started, uid: o.uid, problemId: o.problemId, ok: true, tags: o.tags });
   return { data: text, text, usage, costUsd, model, latencyMs: Date.now() - started, attempts: 1 };
 }
 

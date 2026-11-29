@@ -7,7 +7,9 @@
  * Messages out: { type: "progress", id, phase, detail? } | { type: "result", id, trace } | { type: "error", id, message }
  */
 const PYODIDE_VERSION = "314.0.7";
-const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+// Self-hosted (scripts/copy-pyodide.mjs copies the npm package into /public before dev/build): same-origin
+// code only — no third-party CDN, so no integrity gap.
+const INDEX_URL = `${self.location.origin}/pyodide/v${PYODIDE_VERSION}/`;
 
 let pyodidePromise = null;
 let tracerLoaded = false;
@@ -15,7 +17,7 @@ let tracerLoaded = false;
 async function loadPython(post, id) {
   if (!pyodidePromise) {
     pyodidePromise = (async () => {
-      post({ type: "progress", id, phase: "loading-python", detail: "Downloading the Python runtime (once per session)…" });
+      post({ type: "progress", id, phase: "loading-python", detail: "Loading the Python runtime (once per session)…" });
       const mod = await import(`${INDEX_URL}pyodide.mjs`);
       return mod.loadPyodide({ indexURL: INDEX_URL });
     })().catch((e) => { pyodidePromise = null; throw e; });

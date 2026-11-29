@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Clock, Mail, MapPin } from "lucide-react";
 import { ContactForm } from "@/app/(marketing)/contact/ContactForm";
 
-export const metadata: Metadata = { title: "Contact", description: "Get in touch with the AlgoBook team." };
+export const metadata: Metadata = { title: "Contact", description: "Get in touch with the AlgoBook team.", alternates: { canonical: "/contact" } };
 
 const CARDS = [
   { icon: Mail, title: "Email us", text: "For general enquiries, support or feedback", value: <a href="mailto:contact@cognitivesquad.com" className="text-brand underline underline-offset-2">contact@cognitivesquad.com</a> },

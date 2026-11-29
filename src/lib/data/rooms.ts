@@ -7,6 +7,7 @@ import {
   RoomChatSchema, RoomEventSchema, RoomMemberSchema, RoomRatingSchema, RoomSchema, RoomSubmissionSchema,
   type Room, type RoomChat, type RoomEvent, type RoomMember, type RoomMemberState, type RoomRating, type RoomSubmission, type WithId,
 } from "@/lib/data/schema";
+import { ROSTER_VERSION, parseRoster, rosterEntry, type RosterEntry } from "@/lib/rooms/roster";
 
 export const ROOMS = "rooms";
 export const CODES = "roomCodes";
@@ -18,6 +19,10 @@ export const membersCol = (roomId: string) => roomRef(roomId).collection("member
 export const submissionsCol = (roomId: string) => roomRef(roomId).collection("submissions");
 export const eventsCol = (roomId: string) => roomRef(roomId).collection("events");
 export const chatCol = (roomId: string) => roomRef(roomId).collection("chat");
+/** Compact roster read by the polled routes (see `lib/rooms/roster.ts`). */
+export const rosterRef = (roomId: string) => roomRef(roomId).collection("meta").doc("roster");
+/** `{ seq }` — the room's chat sequence counter. */
+export const chatMetaRef = (roomId: string) => roomRef(roomId).collection("meta").doc("chat");
 export const codeRef = (code: string) => adminDb.collection(CODES).doc(code);
 export const ratingRef = (uid: string) => adminDb.collection(RATINGS).doc(uid);
 
@@ -99,9 +104,47 @@ export async function listEvents(roomId: string, uid?: string, limit = 500): Pro
   return snap.docs.map((d) => ({ id: d.id, ...RoomEventSchema.parse(d.data()) })).sort((a, b) => a.at.toMillis() - b.at.toMillis());
 }
 
-export async function listChat(roomId: string, afterMs = 0, limit = 100): Promise<WithId<RoomChat>[]> {
-  const snap = await chatCol(roomId).limit(300).get();
-  return snap.docs.map((d) => ({ id: d.id, ...RoomChatSchema.parse(d.data()) })).filter((m) => m.at.toMillis() > afterMs && !m.deleted).sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-limit);
+/** Appends a message with the next chat `seq` (allocated in the same transaction, so seq order = commit order). */
+export async function addChat(roomId: string, doc: RoomChat): Promise<{ id: string; seq: number }> {
+  const ref = chatCol(roomId).doc();
+  const seq = await adminDb.runTransaction(async (tx) => {
+    const meta = await tx.get(chatMetaRef(roomId));
+    const next = ((meta.data()?.seq as number | undefined) ?? 0) + 1;
+    tx.set(ref, { ...doc, seq: next });
+    tx.set(chatMetaRef(roomId), { seq: next });
+    return next;
+  });
+  return { id: ref.id, seq };
+}
+
+/**
+ * Messages with `seq > afterSeq` in order (`afterSeq = 0`: the latest `limit`). `cursor` is the highest seq read,
+ * deleted messages included, so the client's next poll resumes exactly after it (no gaps, no repeats).
+ */
+export async function listChat(roomId: string, afterSeq = 0, limit = 100): Promise<{ messages: (WithId<RoomChat> & { seq: number })[]; cursor: number }> {
+  const snap = afterSeq > 0
+    ? await chatCol(roomId).where("seq", ">", afterSeq).orderBy("seq").limit(limit).get()
+    : await chatCol(roomId).orderBy("seq", "desc").limit(limit).get();
+  const all = snap.docs.map((d) => ({ id: d.id, ...RoomChatSchema.parse(d.data()), seq: Number(d.data().seq) || 0 })).sort((a, b) => a.seq - b.seq);
+  return { messages: all.filter((m) => !m.deleted), cursor: all.reduce((acc, m) => Math.max(acc, m.seq), afterSeq) };
+}
+
+/**
+ * The room's roster, oldest member first. Missing or outdated (rooms created before the roster existed) → rebuilt
+ * from the member docs inside a transaction (locks them, so no concurrent member write is lost) and stored.
+ */
+export async function getRoster(roomId: string): Promise<RosterEntry[]> {
+  const fast = parseRoster((await rosterRef(roomId).get()).data());
+  if (fast) return fast;
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(rosterRef(roomId));
+    const ok = parseRoster(snap.data());
+    if (ok) return ok;
+    const ms = await tx.get(membersCol(roomId));
+    const members = Object.fromEntries(ms.docs.map((d) => parseMember(d)!).map((m) => [m.uid, rosterEntry(m)]));
+    tx.set(rosterRef(roomId), { v: ROSTER_VERSION, members });
+    return parseRoster({ v: ROSTER_VERSION, members })!;
+  });
 }
 
 export async function getRating(uid: string): Promise<RoomRating | null> {

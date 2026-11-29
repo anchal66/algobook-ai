@@ -6,6 +6,7 @@ import * as activity from "@/lib/data/activity";
 import { consumeQuota } from "@/lib/auth/quotas";
 import { LanguageSchema, todayKey } from "@/lib/data/schema";
 import { runCases } from "@/lib/judge/service";
+import { assertNotLiveContestProblem } from "@/lib/practice/restricted";
 
 export const maxDuration = 60;
 
@@ -19,7 +20,8 @@ const BodySchema = z.object({
 /** Runs up to 6 cases (samples with `expected`, custom ones without) in one Judge0 batch. */
 export const POST = handler({ evt: "run", feature: "run", body: BodySchema }, async ({ user, body }) => {
   const p = await problems.resolve(body.problemId);
-  if (!p) throw ApiError.notFound("Problem not found");
+  if (!p || p.status === "draft") throw ApiError.notFound("Problem not found");
+  await assertNotLiveContestProblem(user.uid, p.id);
   if (!p.languages.includes(body.language)) throw new ApiError(409, "LANGUAGE_NOT_READY", `${body.language} is not available for this problem yet`);
   const drivers = await problems.getDrivers(p.id);
   if (!drivers) throw ApiError.internal("Problem has no drivers");

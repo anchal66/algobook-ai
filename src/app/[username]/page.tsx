@@ -19,10 +19,10 @@ async function load(username: string) {
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
   const { username } = await params;
   const p = await load(username);
-  if (!p) return { title: "User not found" };
+  if (!p) return { title: "User not found", robots: { index: false, follow: false } };
   const name = p.displayName || p.username;
   const description = `${name} on AlgoBook — ${p.stats.totalSolved} solved · rating ${Math.round(p.stats.rating)} · ${p.stats.longestStreak}-day best streak.`;
-  return { title: `${name} (@${p.username})`, description, openGraph: { title: `${name} · AlgoBook`, description, type: "profile", username: p.username }, twitter: { card: "summary_large_image", title: `${name} · AlgoBook`, description } };
+  return { title: `${name} (@${p.username})`, description, alternates: { canonical: `/${p.username}` }, openGraph: { title: `${name} · AlgoBook`, description, type: "profile", username: p.username }, twitter: { card: "summary_large_image", title: `${name} · AlgoBook`, description } };
 }
 
 export default async function PublicProfilePage({ params }: { params: Promise<{ username: string }> }) {

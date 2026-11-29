@@ -30,7 +30,7 @@
 
 - Problems are **verified before a user ever sees them** (a reference solution is executed against every test case on Judge0). Broken driver code is the #1 v1 bug and must be impossible in v2.
 - Hidden test cases are never sent to the browser. Run/Submit are server-side and batched (one Judge0 round-trip, not N).
-- AI costs drop by ~10x: `gpt-5.6-luna` for almost everything, structured outputs, prompt-cache-friendly prompts, pre-generated hints/editorials shared across users, batch pre-generation of a topic×difficulty pool, embeddings-based reuse instead of tag guessing.
+- AI costs drop by ~10x: `gpt-6-luna` for almost everything, structured outputs, prompt-cache-friendly prompts, pre-generated hints/editorials shared across users, batch pre-generation of a topic×difficulty pool, embeddings-based reuse instead of tag guessing.
 - Every API call is authenticated with a Firebase ID token. The client can no longer spoof `userId`, write fake "success" submissions, or bypass the subscription check by omitting a field.
 - The problem workspace is a pixel-faithful LeetCode-style page (dynamic resizable/collapsible/maximizable panels, settings modal, shortcuts, testcase panel with named parameters, Test Result with Beats %, Editorial, Solutions, Submissions, Notes, timer, Problem List drawer) **plus** features LeetCode does not have: AI inline code completion, "explain my error", per-problem AI tutor chat, AI editorial in every language, mock-interview mode, skill tree, daily challenge.
 - Multi-language execution — Java, Python 3, C++ and JavaScript at launch (D-01 decided) — with the Java driver verified at generation time and the other three generated and verified in the background right after (or eagerly by the pre-generation job).
@@ -105,7 +105,7 @@ Next.js Route Handlers (/api/**)  — all run on Node runtime, all use firebase-
  └─ jobs/*                            → pre-generation (Batch API), leaderboard snapshot, daily challenge (Vercel Cron or manual admin trigger)
 
 External
- ├─ OpenAI  (gpt-5.6-luna default; terra fallback; embeddings-3-small)
+ ├─ OpenAI  (gpt-6-luna default; terra fallback; embeddings-3-small)
  ├─ Judge0 CE (RapidAPI now; self-host later — see DECISIONS D-05)
  └─ CQ payment gateway
 ```
@@ -209,21 +209,22 @@ All routes: `Authorization: Bearer <FirebaseIdToken>` required unless marked pub
 
 ## 7. AI model policy (v2)
 
-Verified against the OpenAI model list on 2026-09-07 and public model cards. Prices per 1M tokens: Luna $0.20 in / $0.02 cached / $1.20 out; Terra $2 / $0.20 / $12; Sol $4 / $0.40 / $20 (promo); Astra $10 / $1 / $50. All GPT-5.6 tiers: 1.05M context, 128K max output, `reasoning.effort` ∈ `none|low|medium|high|xhigh|max` (default `medium`), structured outputs, function calling, prompt caching, Responses + Chat Completions. Astra ignores `temperature`/`top_p` and cannot use `none`.
+**Updated 2026-11-30 (owner: "switch to latest models")** from developers.openai.com/api/docs/models + /pricing: the newest family members are `gpt-6-luna` ($0.10 in / $0.01 cached / $0.50 out per 1M), `gpt-6.1-terra` ($1 / $0.05 / $5), `gpt-6.2-sol` ($2 / $0.10 / $10) and `gpt-6.2-astra` ($8 / $0.40 / $40); 1.05M context, 128K max output; Luna and Terra accept `reasoning.effort` `none|low|medium|high|xhigh|max`, Sol and Astra reject `none`. Batch/Flex 50% off. The previous ids (`gpt-5.6-*`, `gpt-6-astra`) stay known in `src/lib/ai/models.ts` for per-purpose rollback via `AI_MODEL_OVERRIDE_<PURPOSE>`. Budgets below were measured on `gpt-5.6-luna` (2026-09); re-check with `npm run ai:eval` on the new Luna.
+(Original 2026-09-07 baseline: Luna 5.6 $0.20 / $0.02 / $1.20; Terra 5.6 $2 / $0.20 / $12; Sol 5.6 $4 / $0.40 / $20; Astra 6 $10 / $1 / $50.)
 
 | Purpose | Model | reasoning.effort | max_output_tokens | Notes |
 |---|---|---|---|---|
-| Problem generation (spec + tests + reference solution) | `gpt-5.6-luna` | `high` | 16,000 (repair 20,000) | Retry #1 on validation failure: `gpt-5.6-luna` `xhigh` with judge feedback; Retry #2: `gpt-5.6-terra` `medium`. Never Astra by default (D-03). |
-| Driver generation for an extra language | `gpt-5.6-luna` | `medium` | 8,000 | Verified against hidden tests before saving. |
+| Problem generation (spec + tests + reference solution) | `gpt-6-luna` | `high` | 16,000 (repair 20,000) | Retry #1 on validation failure: `gpt-6-luna` `xhigh` with judge feedback; Retry #2: `gpt-6.1-terra` `medium`. Never Astra by default (D-03). |
+| Driver generation for an extra language | `gpt-6-luna` | `medium` | 8,000 | Verified against hidden tests before saving. |
 | Hints (all 3 at once, at generation time) | part of generation call | — | — | No separate call. |
-| Level-3 contextual hint / explain-error / code review | `gpt-5.6-luna` | `low` | 1,200 / 1,200 / 2,500 | `verbosity: low`. |
-| Editorial (once per problem, shared) | `gpt-5.6-luna` | `medium` | 10,000 | Cached in `problems/{id}/content/editorial`. |
-| Tutor chat | `gpt-5.6-luna` | `low` | 1,500 | Streaming; last 8 turns only. |
-| Inline completion | `gpt-5.6-luna` | `none` | 96 | 600 ms debounce, opt-in setting, cached prefix. |
-| Project insights / plan | `gpt-5.6-luna` | `low` | 2,500 | |
+| Level-3 contextual hint / explain-error / code review | `gpt-6-luna` | `low` | 1,200 / 1,200 / 2,500 | `verbosity: low`. |
+| Editorial (once per problem, shared) | `gpt-6-luna` | `medium` | 10,000 | Cached in `problems/{id}/content/editorial`. |
+| Tutor chat | `gpt-6-luna` | `low` | 1,500 | Streaming; last 8 turns only. |
+| Inline completion | `gpt-6-luna` | `none` | 96 | 600 ms debounce, opt-in setting, cached prefix. |
+| Project insights / plan | `gpt-6-luna` | `low` | 2,500 | |
 | Embeddings for dedupe | `text-embedding-3-small` | — | — | 1536 dims, stored on the problem doc. |
-| Visualizer step narration | `gpt-5.6-luna` | `low` | 400 | Input = code + ±10 real trace steps; cached per (code, case, question). |
-| Nightly pool pre-generation | `gpt-5.6-luna` via **Batch API** | `high` | 16,000 | 50% cheaper; fills topic×difficulty matrix. |
+| Visualizer step narration | `gpt-6-luna` | `low` | 400 | Input = code + ±10 real trace steps; cached per (code, case, question). |
+| Nightly pool pre-generation | `gpt-6-luna` via **Batch API** | `high` | 16,000 | 50% cheaper; fills topic×difficulty matrix. |
 
 Rules: Responses API only (`client.responses.create`/`parse`); zod schemas → `text.format` (json_schema, `strict: true`); `store: false`; **`max_output_tokens` includes reasoning tokens** (Module 02 measured 3–8k reasoning tokens per `high` generation, hence the budgets above — only produced tokens are billed); static instructions first, dynamic context last (prompt cache); `max_output_tokens` always set; no `temperature`; log every call to `aiUsage`. Full prompt texts live in Module 02.
 
@@ -257,6 +258,7 @@ Estimated cost per **new verified problem** ≈ $0.006–$0.02 on Luna (vs ~$0.1
 | 05 | `05-MODULE-DESIGN-SYSTEM-PAGES.md` — design system, motion/3D, landing, dashboard, explore, project wizard, profile, leaderboard, settings, admin, final QA | 01–04 (pages consume their APIs) | COMPLETE (2026-09-08) |
 | 06 | `06-MODULE-COMPETITION-ROOMS.md` — live contest rooms: code/approval lobby, configurable problem sets, room-aware run/submit, scoring, anti-cheat + consent, contest rating; Judge0 budget mode on the free tier | 01–05 | COMPLETE (2026-09-29) |
 | 07 | `07-MODULE-CODE-VISUALIZER.md` — in-browser execution replay for Python/JavaScript (Pyodide, instrumentation), memory canvas, timeline, AI explanations | 01–03 (no Judge0) | COMPLETE (2026-09-29) |
+| 08 | `08-MODULE-VISUALIZER-V2.md` — animated stage, topic views, call tree, captions, predict mode, stop-when, step-by levels, reference replay | 07 | COMPLETE (2026-11-30) |
 
 Suggested calendar: 01 → 02 → 03 → 04 → 05. Modules 03 and 04 can run in parallel by two assistants once 02 is complete. **v2.1:** 07 first (no judge dependency, strongest differentiator), then 06; they touch different files and can also run in parallel.
 

@@ -7,11 +7,11 @@
 export type TraceLanguage = "python" | "javascript";
 
 /** Special scalars that JSON cannot carry natively. */
-export type SpecialValue = { sp: "undefined" | "inf" | "-inf" | "nan" | "bigint" | "del"; v?: string };
+export type SpecialValue = { sp: "undefined" | "inf" | "-inf" | "nan" | "bigint" | "del" | "repr"; v?: string };
 export type Value = number | string | boolean | null | { ref: string } | SpecialValue;
 
 export type HeapObj =
-  | { t: "list"; items: Value[]; n: number }
+  | { t: "list"; items: Value[]; n: number; cls?: string }
   | { t: "tuple"; items: Value[]; n: number }
   | { t: "set"; items: Value[]; n: number }
   | { t: "dict"; entries: [Value, Value][]; n: number }
@@ -20,6 +20,16 @@ export type HeapObj =
   | { t: "other"; cls: string; repr: string };
 
 export type StepEvent = "line" | "call" | "return" | "exception";
+
+/**
+ * A read performed while the previous line ran (Visualizer v2): container/object `id` and the key —
+ * list index (number), dict key (primitive) or field name (string, for `node` objects). Only reads of
+ * objects that are on the heap are recorded, and only primitive keys.
+ */
+export interface Read { id: string; k: Value }
+
+/** A comparison evaluated while the previous line ran (`a < b`, `x in seen`, `node is None`, `set.has(x)`). */
+export interface Compare { l: Value; op: string; r: Value; res: boolean }
 
 export interface Frame {
   /** Stable per activation; locals are keyed by it. */
@@ -46,6 +56,12 @@ export interface Step {
   out?: string;
   /** Exception summary on `exception` steps. */
   exc?: { type: string; message: string };
+  /** Container / field reads since the previous step (v2 tracers; absent on older traces). */
+  reads?: Read[];
+  /** Comparisons evaluated since the previous step (v2 tracers). */
+  cmp?: Compare[];
+  /** Parameter names of the called function, on `call` steps (v2 tracers; closures are not parameters). */
+  params?: string[];
   /** `frameId:name` for changed locals, `@id` for changed heap objects. */
   changed: string[];
 }
@@ -73,6 +89,8 @@ export const TRACE_LIMITS = {
   maxItems: 50,
   maxString: 200,
   maxStdout: 20_000,
+  maxReads: 24,
+  maxCompares: 8,
   wallMs: 5000,
 } as const;
 

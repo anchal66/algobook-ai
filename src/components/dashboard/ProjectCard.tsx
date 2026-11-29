@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { StatRing } from "@/components/charts";
+import { StatRing } from "@/components/charts/StatRing";
 import { deleteProject, type ProjectDTO } from "@/lib/app/api";
 import { invalidate } from "@/lib/app/query";
 import { timeAgo, titleCase } from "@/lib/app/format";

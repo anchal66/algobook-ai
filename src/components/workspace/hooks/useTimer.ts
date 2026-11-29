@@ -25,9 +25,10 @@ export function useTimer(): TimerApi {
 
   useEffect(() => {
     if (!timer.running) return;
-    setNow(Date.now());
+    // first tick right away (async, so the effect itself never sets state), then once per second
+    const first = setTimeout(() => setNow(Date.now()), 0);
     const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    return () => { clearTimeout(first); clearInterval(id); };
   }, [timer.running]);
 
   const elapsedMs = timerElapsedMs(timer, now);

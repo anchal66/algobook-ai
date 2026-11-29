@@ -21,6 +21,11 @@ const fetchers = new Map<string, () => Promise<unknown>>();
 const refs = new Map<string, number>();
 const seq = new Map<string, number>();
 const listeners = new Set<() => void>();
+/**
+ * Bumped by `clearQueries()` (sign-out): a request that started before it may not write into the cache, so
+ * the previous user's data can never come back. (Per-key `seq` alone is not enough: it restarts at 1.)
+ */
+let epoch = 0;
 const EMPTY: QueryEntry = { data: undefined, error: null, loading: false, fetchedAt: 0, promise: null };
 
 function emit() { for (const l of listeners) l(); }
@@ -36,10 +41,12 @@ export function load<T>(key: string, fetcher: () => Promise<T>, force = false): 
   fetchers.set(key, fetcher);
   const id = (seq.get(key) ?? 0) + 1;
   seq.set(key, id);
+  const started = epoch;
+  const current = () => seq.get(key) === id && epoch === started;
   const promise = fetcher()
-    .then((data) => { if (seq.get(key) !== id) return; cache.set(key, { data, error: null, loading: false, fetchedAt: Date.now(), promise: null }); })
+    .then((data) => { if (!current()) return; cache.set(key, { data, error: null, loading: false, fetchedAt: Date.now(), promise: null }); })
     .catch((e: unknown) => {
-      if (seq.get(key) !== id) return;
+      if (!current()) return;
       const error = e instanceof Error ? e : new Error(String(e));
       // fetchedAt 0: an error is never "fresh" — the next mount retries instead of showing it for staleMs.
       cache.set(key, { data: cur?.data, error, loading: false, fetchedAt: 0, promise: null });
@@ -49,6 +56,9 @@ export function load<T>(key: string, fetcher: () => Promise<T>, force = false): 
   emit();
   return promise;
 }
+
+/** Current cache entry for a key (tests / debugging). */
+export function peekQuery<T>(key: string): QueryEntry<T> | undefined { return cache.get(key) as QueryEntry<T> | undefined; }
 
 /** Optimistically replace cached data (e.g. after a mutation). */
 export function setQueryData<T>(key: string, updater: T | ((prev: T | undefined) => T)) {
@@ -67,8 +77,8 @@ export function invalidate(prefix?: string) {
   }
 }
 
-/** Drop everything (sign-out). */
-export function clearQueries() { cache.clear(); fetchers.clear(); emit(); }
+/** Drop everything (sign-out). In-flight requests from before this call are ignored when they settle. */
+export function clearQueries() { epoch++; cache.clear(); fetchers.clear(); seq.clear(); emit(); }
 
 export interface UseQueryOptions { staleMs?: number; enabled?: boolean }
 export interface UseQueryResult<T> {

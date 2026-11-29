@@ -23,6 +23,8 @@ import { MIN_RANKED_FOR_RATING, ROOM_RATING_START, ratingDeltas } from "@/lib/ro
 import { closeRoom, getRoomOrThrow, requireParticipant, settingsOf, createRoom } from "@/lib/rooms/service";
 import type { RoomSettings } from "@/lib/rooms/settings";
 import { LANGUAGES } from "@/lib/judge/languages";
+import { RATE_MAX, eventRateWindow } from "@/lib/rooms/rate";
+import { PRESENCE_WRITE_MS, leaderboardFrom, rosterEntry, rosterMerge, scorePatch, type Leaderboard, type LeaderboardRow, type RosterEntry, type RosterPatch } from "@/lib/rooms/roster";
 
 function isRunning(room: Room, now = Date.now()): boolean {
   return room.status === "running" && !!room.startedAt && !!room.endsAt && room.startedAt.toMillis() <= now && room.endsAt.toMillis() > now;
@@ -131,7 +133,9 @@ export async function recomputeMember(room: WithId<Room>, uid: string, penaltyPc
   const doc = memberScoreDoc(score);
   const update: Record<string, unknown> = { score: doc.score };
   for (const [pid, ps] of Object.entries(doc.perProblemScore)) for (const [k, v] of Object.entries(ps)) update[`perProblem.${pid}.${k}`] = v;
-  if (tx) tx.update(rooms.memberRef(room.id, uid), update); else await rooms.memberRef(room.id, uid).update(update);
+  const roster = rosterMerge({ [uid]: scorePatch(score) });
+  if (tx) { tx.update(rooms.memberRef(room.id, uid), update); tx.set(rooms.rosterRef(room.id), roster, { merge: true }); }
+  else { const batch = adminDb.batch(); batch.update(rooms.memberRef(room.id, uid), update); batch.set(rooms.rosterRef(room.id), roster, { merge: true }); await batch.commit(); }
   return score;
 }
 
@@ -211,8 +215,8 @@ export async function roomSubmit(user: AuthedUser, roomId: string, index: number
 
 export interface ClientEvent { type: string; at: number; meta?: Record<string, unknown>; clientSeq: number; sessionId?: string }
 
-const RATE_WINDOW_MS = 60_000, RATE_MAX = 40;
-const recent = new Map<string, number[]>();
+/** Last time this instance refreshed a member's roster `lastSeenAt` (throttles writes to the shared roster doc). */
+const rosterSeenAt = new Map<string, number>();
 
 export async function recordEvents(user: AuthedUser, roomId: string, events: ClientEvent[]) {
   const { room, member } = await requireParticipant(roomId, user.uid);
@@ -220,8 +224,8 @@ export async function recordEvents(user: AuthedUser, roomId: string, events: Cli
   const running = isRunning(room);
   const key = `${roomId}:${user.uid}`;
   const nowMs = Date.now();
-  const bucket = (recent.get(key) ?? []).filter((t) => nowMs - t < RATE_WINDOW_MS);
-  recent.set(key, bucket);
+  // shared across instances: the window lives on the member doc (was an in-memory map per instance)
+  const rate = eventRateWindow(member.eventRate, nowMs);
   const start = room.startedAt?.toMillis() ?? 0, end = room.endsAt?.toMillis() ?? Infinity;
   const seen = new Set(await knownSeqs(roomId, user.uid));
   const batch = adminDb.batch();
@@ -235,8 +239,8 @@ export async function recordEvents(user: AuthedUser, roomId: string, events: Cli
     seen.add(ev.clientSeq);
     const type = ev.type as IntegrityEventType;
     if (type === "heartbeat") { presence = { ...presence, "presence.tab": (ev.meta?.tab as string) === "hidden" ? "hidden" : "visible", "presence.sessionId": ev.sessionId ?? null }; continue; }
-    if (bucket.length >= RATE_MAX) { spam = true; continue; }
-    bucket.push(nowMs);
+    if (rate.count >= RATE_MAX) { spam = true; continue; }
+    rate.count++;
     if (!running || ev.at < start || ev.at > end) continue;
     const input: IntegrityEventInput = { type, meta: { durationMs: Number(ev.meta?.durationMs ?? 0) || undefined, chars: Number(ev.meta?.chars ?? 0) || undefined } };
     const pct = penaltyFor(input, counts[type] ?? 0, settings.integrity.strictness);
@@ -254,8 +258,15 @@ export async function recordEvents(user: AuthedUser, roomId: string, events: Cli
   if (spam) batch.set(rooms.eventsCol(roomId).doc(), RoomEventSchema.parse({ uid: user.uid, type: "spam", at: Timestamp.now(), meta: {}, penaltyPct: 0, clientSeq: null }));
   const penaltyPct = Math.min(PENALTY_CAP, Math.round((member.violations.penaltyPct + addedPct) * 10) / 10);
   const violations = { count: member.violations.count + addedCount, byType: counts, penaltyPct };
-  batch.update(rooms.memberRef(roomId, user.uid), { violations, ...presence });
+  batch.update(rooms.memberRef(roomId, user.uid), { violations, ...presence, eventRate: rate });
+  const refreshSeen = nowMs - (rosterSeenAt.get(key) ?? 0) >= PRESENCE_WRITE_MS;
+  if (addedCount || refreshSeen) {
+    const patch: RosterPatch = { lastSeenAt: (presence["presence.lastSeenAt"] as Timestamp).toMillis() };
+    if (addedCount) patch.violations = { count: violations.count, penaltyPct };
+    batch.set(rooms.rosterRef(roomId), rosterMerge({ [user.uid]: patch }), { merge: true });
+  }
   await batch.commit();
+  if (addedCount || refreshSeen) rosterSeenAt.set(key, nowMs);
   let score = member.score;
   if (addedCount && running) {
     const sc = await recomputeMember(room, user.uid, penaltyPct);
@@ -271,36 +282,11 @@ async function knownSeqs(roomId: string, uid: string): Promise<number[]> {
 
 // ── Leaderboard ─────────────────────────────────────────────────────────────
 
-export interface LeaderboardRow {
-  uid: string; username: string; displayName: string; photoURL: string; state: string; rank: number | null;
-  final: number; solved: number; totalTimeSec: number; violations: number; penaltyPct: number;
-  perProblem: Record<string, { status: string; points: number; attempts: number; acceptedAt: string | null }>;
-  online: boolean; ratingDelta: number | null; leftEarly: boolean;
-}
+export type { LeaderboardRow, RosterEntry };
 
-export function buildLeaderboard(room: WithId<Room>, members: WithId<RoomMember>[], viewerUid: string | null, now = Date.now()): { rows: LeaderboardRow[]; frozen: boolean; hidden: boolean; frozenAt: string | null } {
-  const settings = settingsOf(room);
-  const isHost = viewerUid === room.hostUid;
-  const finished = room.status === "finished" || room.status === "finalising";
-  const freezeAt = room.endsAt ? room.endsAt.toMillis() - settings.scoring.freezeLastMin * 60_000 : Infinity;
-  const frozen = !isHost && !finished && settings.scoring.showLeaderboard === "frozen" && now >= freezeAt;
-  const hidden = !isHost && !finished && settings.scoring.showLeaderboard === "hidden";
-  const ranked = rank(members.map((m) => ({ uid: m.uid, state: m.state, score: m.score, violations: m.violations.count, joinedAt: m.joinedAt.toMillis(), m })));
-  const rows: LeaderboardRow[] = ranked.map(({ member: r, rank: rk }) => {
-    const m = r.m;
-    return {
-      uid: m.uid, username: m.username, displayName: m.displayName, photoURL: m.photoURL, state: m.state, rank: finished && m.rank !== null ? m.rank : rk,
-      final: m.score.final, solved: m.score.solved, totalTimeSec: m.score.totalTimeSec, violations: m.violations.count, penaltyPct: m.violations.penaltyPct,
-      perProblem: Object.fromEntries(room.problemSet.map((p) => { const ps = m.perProblem[p.problemId]; return [p.problemId, { status: ps?.status ?? "todo", points: ps?.points ?? 0, attempts: ps?.attempts ?? 0, acceptedAt: ps?.acceptedAt ? ps.acceptedAt.toDate().toISOString() : null }]; })),
-      online: !!m.presence.lastSeenAt && now - m.presence.lastSeenAt.toMillis() < 45_000,
-      ratingDelta: m.ratingDelta, leftEarly: m.leftEarly,
-    };
-  });
-  if (hidden) {
-    // members see only themselves
-    return { rows: rows.filter((r) => r.uid === viewerUid).map((r) => ({ ...r, rank: null })), frozen: false, hidden: true, frozenAt: null };
-  }
-  return { rows, frozen, hidden: false, frozenAt: frozen ? new Date(freezeAt).toISOString() : null };
+/** Standings from roster entries (`rooms.getRoster`); pass `members.map(rosterEntry)` when the full docs are at hand. */
+export function buildLeaderboard(room: WithId<Room>, entries: RosterEntry[], viewerUid: string | null, now = Date.now()): Leaderboard {
+  return leaderboardFrom(room, settingsOf(room), entries, viewerUid, now);
 }
 
 // ── End / finalise ──────────────────────────────────────────────────────────
@@ -349,6 +335,7 @@ export async function finaliseRoom(roomId: string): Promise<void> {
         else { push(f.a, f, f.b); push(f.b, f, f.a); }
       }
       const batch = adminDb.batch();
+      const simPatch: Record<string, RosterPatch> = {};
       for (const m of members) {
         const list = byUid.get(m.uid) ?? [];
         if (!list.length) continue;
@@ -360,7 +347,9 @@ export async function finaliseRoom(roomId: string): Promise<void> {
         for (const x of list) batch.set(rooms.eventsCol(roomId).doc(), RoomEventSchema.parse({ uid: m.uid, type: x.level === "strong" ? "similarity_strong" : "similarity_flag", at: Timestamp.now(), meta: { problemId: x.problemId, with: x.with, score: x.score }, penaltyPct: x.level === "strong" ? 50 : 25, clientSeq: null }));
         m.violations = { count: m.violations.count + list.length, byType, penaltyPct };
         m.similarity = list;
+        simPatch[m.uid] = { violations: { count: m.violations.count, penaltyPct } };
       }
+      if (Object.keys(simPatch).length) batch.set(rooms.rosterRef(roomId), rosterMerge(simPatch), { merge: true });
       await batch.commit();
       await rooms.roomRef(roomId).update({ "finalised.similarityChecked": true });
     }
@@ -390,6 +379,7 @@ export async function finaliseRoom(roomId: string): Promise<void> {
           batch.set(rooms.ratingRef(r.member.uid), RoomRatingSchema.parse({ rating: before + delta, contests: (rt?.contests ?? 0) + 1, best: Math.min(rt?.best ?? r.rank!, r.rank!), history, updatedAt: Timestamp.now() }));
           batch.update(rooms.memberRef(roomId, r.member.uid), { ratingBefore: before, ratingDelta: delta });
         }
+        batch.set(rooms.rosterRef(roomId), rosterMerge(Object.fromEntries(rankedOnly.map((r) => [r.member.uid, { ratingDelta: deltas![r.member.uid] ?? 0 }]))), { merge: true });
         await batch.commit();
       }
     }
@@ -399,6 +389,7 @@ export async function finaliseRoom(roomId: string): Promise<void> {
       batch.update(rooms.memberRef(roomId, r.member.uid), { rank: r.rank });
       if (r.rank !== null) batch.update(adminDb.collection("users").doc(r.member.uid), { "rooms.played": FieldValue.increment(1), ...(r.rank === 1 ? { "rooms.wins": FieldValue.increment(1) } : {}), ...(r.rank <= 3 ? { "rooms.podiums": FieldValue.increment(1) } : {}) });
     }
+    batch.set(rooms.rosterRef(roomId), rosterMerge(Object.fromEntries(ranked.map((r) => [r.member.uid, { rank: r.rank }]))), { merge: true });
     batch.update(rooms.roomRef(roomId), { "finalised.ratingsApplied": !!deltas || room.finalised.ratingsApplied, "finalised.rankedCount": rankedOnly.length });
     await batch.commit();
     await closeRoom((await rooms.getRoom(roomId))!, "finished");
@@ -430,7 +421,7 @@ export async function results(user: AuthedUser | null, roomId: string) {
   if (!isMember && room.visibility !== "public" && !user?.isAdmin) throw ApiError.forbidden("Only participants can see these results");
   if (room.status !== "finished" && room.status !== "finalising") throw ApiError.conflict("The contest has not finished yet");
   const isHost = uid === room.hostUid || !!user?.isAdmin;
-  const board = buildLeaderboard(room, members, uid);
+  const board = buildLeaderboard(room, members.map(rosterEntry), uid);
   const subs = await rooms.listSubmissions(roomId);
   const timeline = subs.filter((s) => s.verdict === "AC").map((s) => ({ uid: s.uid, problemId: s.problemId, at: s.createdAt.toDate().toISOString(), pointsAfter: s.pointsAfter }));
   const perProblem = room.problemSet.map((p) => {
@@ -470,7 +461,10 @@ export async function waiveSimilarity(host: AuthedUser, roomId: string, uid: str
   const events = await rooms.listEvents(roomId, uid);
   const clientPct = events.filter((e) => !e.type.startsWith("similarity")).reduce((acc, e) => acc + e.penaltyPct, 0);
   const penaltyPct = Math.min(PENALTY_CAP, Math.round((clientPct + extra) * 10) / 10);
-  await rooms.memberRef(roomId, uid).update({ similarity, "violations.penaltyPct": penaltyPct });
+  const batch = adminDb.batch();
+  batch.update(rooms.memberRef(roomId, uid), { similarity, "violations.penaltyPct": penaltyPct });
+  batch.set(rooms.rosterRef(roomId), rosterMerge({ [uid]: { violations: { penaltyPct } } }), { merge: true });
+  await batch.commit();
   await recomputeMember(room, uid, penaltyPct);
   console.info(JSON.stringify({ evt: "rooms.waive", roomId, host: host.uid, uid, problemId }));
 }
@@ -490,15 +484,15 @@ export async function postChat(user: AuthedUser, roomId: string, text: string) {
   const clean = text.trim().replace(/\b(fuck|shit|bitch|asshole|bastard|cunt|dick)\b/gi, (w) => w[0] + "*".repeat(w.length - 1));
   if (!clean) throw ApiError.validation("Empty message");
   const doc = RoomChatSchema.parse({ uid: user.uid, username: member.username, displayName: member.displayName, text: clean.slice(0, 300), at: Timestamp.now() });
-  const ref = rooms.chatCol(roomId).doc();
-  await ref.set(doc);
-  return { id: ref.id, ...doc, at: doc.at.toDate().toISOString() };
+  const { id, seq } = await rooms.addChat(roomId, doc);
+  return { id, seq, ...doc, at: doc.at.toDate().toISOString() };
 }
 
-export async function listChat(user: AuthedUser, roomId: string, afterMs: number) {
+/** Messages after the client's cursor (the last `seq` it saw, 0 at first); `cursor` is what to send next time. */
+export async function listChat(user: AuthedUser, roomId: string, afterSeq: number) {
   await requireParticipant(roomId, user.uid);
-  const list = await rooms.listChat(roomId, afterMs);
-  return list.map((m) => ({ id: m.id, uid: m.uid, username: m.username, displayName: m.displayName, text: m.text, at: m.at.toDate().toISOString() }));
+  const { messages, cursor } = await rooms.listChat(roomId, afterSeq);
+  return { messages: messages.map((m) => ({ id: m.id, seq: m.seq, uid: m.uid, username: m.username, displayName: m.displayName, text: m.text, at: m.at.toDate().toISOString() })), cursor };
 }
 
 export async function deleteChat(host: AuthedUser, roomId: string, msgId: string): Promise<void> {

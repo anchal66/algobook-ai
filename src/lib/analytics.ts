@@ -21,7 +21,9 @@ export type AnalyticsEvent =
   | { name: "explore_pick_random"; params?: Record<string, never> }
   // Module 07
   | { name: "visualize"; params?: { language: string; steps: number; truncated: string; ms: number } }
-  | { name: "visualize_explain"; params?: { question: string } };
+  | { name: "visualize_explain"; params?: { question: string } }
+  // Visualizer v2
+  | { name: "visualize_reference"; params?: { language: string; steps: number; truncated: string; ms: number } };
 
 type Gtag = (command: "event", name: string, params?: Record<string, unknown>) => void;
 

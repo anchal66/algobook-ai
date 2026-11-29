@@ -15,7 +15,8 @@ function cloneState(s: TraceState): TraceState {
   };
 }
 
-function apply(state: TraceState, step: Step): void {
+/** Applies one delta step to a state in place (exported for the v2 analysis pass). */
+export function apply(state: TraceState, step: Step): void {
   if (step.stack) {
     state.stack = step.stack.map((f) => ({ ...f }));
     const live = new Set(state.stack.map((f) => String(f.id)));
@@ -144,7 +145,7 @@ export function formatValue(v: Value, heap?: Record<string, HeapObj>, depth = 0)
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 1e6) / 1e6);
   if (typeof v === "boolean") return v ? "true" : "false";
   if (typeof v === "string") return JSON.stringify(v);
-  if ("sp" in v) return v.sp === "bigint" ? `${v.v}n` : v.sp === "undefined" ? "undefined" : v.sp === "del" ? "—" : v.sp;
+  if ("sp" in v) return v.sp === "bigint" ? `${v.v}n` : v.sp === "undefined" ? "undefined" : v.sp === "del" ? "—" : v.sp === "repr" ? (v.v ?? "?") : v.sp;
   const o = heap?.[v.ref];
   if (!o || depth > 1) return v.ref;
   switch (o.t) {

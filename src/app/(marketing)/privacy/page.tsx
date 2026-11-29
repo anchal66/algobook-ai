@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ProsePage } from "@/components/marketing/MarketingShell";
 
-export const metadata: Metadata = { title: "Privacy Policy", description: "AlgoBook Privacy Policy — how we collect, use and protect your data." };
+export const metadata: Metadata = { title: "Privacy Policy", description: "AlgoBook Privacy Policy — how we collect, use and protect your data.", alternates: { canonical: "/privacy" } };
 
 export default function PrivacyPage() {
   return (

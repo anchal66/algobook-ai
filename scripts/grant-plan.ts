@@ -15,7 +15,7 @@ async function main() {
   const plan = getPlan(planSlug);
   if (!uid || !plan) throw new Error("usage: --uid <uid> --plan pro-monthly|pro-yearly [--days N]");
   const days = a.days ? parseInt(String(a.days), 10) : plan.durationDays;
-  const sub = await createSubscription({
+  const { sub } = await createSubscription({
     uid, planSlug: plan.slug, planName: plan.name, durationDays: days,
     gatewayTransactionId: `manual_${Date.now()}`, amountPaid: 0, currency: plan.currency,
   });

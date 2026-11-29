@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { comboLabel, shortcutById } from "@/lib/editor/shortcuts";
 import { useWorkspace } from "@/store/workspace";
 import { useTrace } from "@/store/trace";
-import { canVisualize } from "@/components/workspace/hooks/useVisualize";
+import { canVisualize, prewarmVisualizer } from "@/components/workspace/hooks/useVisualize";
 
 export interface RunSubmitClusterProps {
   onRun: () => void;
@@ -32,7 +32,7 @@ export function RunSubmitCluster({ onRun, onSubmit, onVisualize, compact, classN
       <Tooltip>
         <TooltipTrigger asChild>
           <span>
-            <button type="button" onClick={onVisualize} disabled={!onVisualize || !hasProblem || !visualizable || tracing} aria-label="Visualize" className={cn(btn, visualizable ? "text-fg-1 hover:bg-ws-hover" : "text-fg-3")}>
+            <button type="button" onClick={onVisualize} onPointerEnter={() => prewarmVisualizer(language)} onFocus={() => prewarmVisualizer(language)} disabled={!onVisualize || !hasProblem || !visualizable || tracing} aria-label="Visualize" className={cn(btn, visualizable ? "text-fg-1 hover:bg-ws-hover" : "text-fg-3")}>
               {tracing ? <Loader2 className="size-4 animate-spin" /> : <ScanEye className="size-4" />}
               {!compact && <span className="hidden lg:inline">Visualize</span>}
             </button>
