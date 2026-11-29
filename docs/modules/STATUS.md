@@ -28,7 +28,7 @@ Update this table **and** the header of the module file whenever a status change
 | 05 | 29 | 29 | 0 | `4f527dc` (merge of `module/05-design-pages`, pushed 2026-09-08) · tag `v2.0.0` |
 | 06 | 27 | 27 | 0 | `8406a62` (merge of `module/06-rooms`, pushed 2026-09-29) |
 | 07 | 21 | 19 | 2 | `bb2614d` (merge of `module/07-visualizer`, pushed 2026-09-29) |
-| 08 | 16 | 16 | 0 | (SHA recorded after push) |
+| 08 | 16 | 16 | 0 | `54041cc` (merge of `module/08-visualizer-v2`, pushed 2026-11-30) |
 
 The last task of every module is "Ship it": commit, merge the module branch into `main`, rebuild, push, and record the SHA above. A module is not `COMPLETE` until it is pushed.
 
