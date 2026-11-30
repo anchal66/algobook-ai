@@ -129,6 +129,10 @@ Missing `RAPIDAPI_KEY` only warns; Run/Submit then return 503.
   `public/trace/python-worker.js`; the JS tracer uses a normal bundled worker (`src/lib/trace/worker.ts`).
 - A stale Turbopack CSS chunk can hide new styles until a recompile — restart dev before debugging "missing" CSS.
 - `src/lib/firebase-admin.ts` keeps a `globalThis` singleton so HMR doesn't re-init Firestore.
+- Local env: `vercel link --scope avinash-anchals-projects` + `vercel env pull .env.local --environment=production`. Pulled "Sensitive"
+  values arrive as `[SENSITIVE]` (set a local `CRON_SECRET` ≥ 16 chars). dotenv expands the `\n` escapes of
+  `FIREBASE_SERVICE_ACCOUNT_KEY`; `parseServiceAccountJson` repairs that, but locally prefer
+  `FIREBASE_SERVICE_ACCOUNT_PATH=firebase/<…-adminsdk-…>.json` (gitignored). The key wins over the path when both are set.
 - Missing composite index → `src/lib/data/_firestore.ts` falls back to in-memory filtering and logs
   `firestore.missing_index`; add the index to `firebase/firestore.indexes.json` and `npm run db:deploy`.
 - Two `ApiError` classes exist: client (`src/lib/api-client.ts`) and server (`src/lib/api/errors.ts`).

@@ -1,7 +1,8 @@
-import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
+import { initializeApp, getApps, cert, type App, type ServiceAccount } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import path from "path";
+import { parseServiceAccountJson } from "@/lib/service-account";
 
 let _app: App | null = null;
 let _db: Firestore | null = null;
@@ -15,11 +16,7 @@ export function getAdminApp(): App {
 
   let credential;
   if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
-    try {
-      credential = cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY.trim()));
-    } catch {
-      throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line.");
-    }
+    credential = cert(parseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_KEY) as ServiceAccount);
   } else if (process.env.FIREBASE_SERVICE_ACCOUNT_PATH) {
     credential = cert(path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH));
   } else {

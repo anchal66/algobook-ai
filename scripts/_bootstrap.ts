@@ -5,6 +5,7 @@
  * Import this file FIRST in every script.
  */
 import { loadEnvConfig } from "@next/env";
+import { parseServiceAccountJson } from "../src/lib/service-account";
 
 loadEnvConfig(process.cwd());
 
@@ -23,7 +24,7 @@ export function args(): Record<string, string | boolean> {
 }
 
 export function projectIdFromCredential(): string {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY).project_id;
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) return parseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_KEY).project_id;
   if (process.env.FIREBASE_SERVICE_ACCOUNT_PATH) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require("node:fs") as typeof import("node:fs");

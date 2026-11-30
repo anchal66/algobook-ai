@@ -8,11 +8,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { JWT } from "google-auth-library";
+import { parseServiceAccountJson } from "../src/lib/service-account";
 import { projectIdFromCredential } from "./_bootstrap";
 import { getAdminDb } from "../src/lib/firebase-admin";
 
 function credentials(): { client_email: string; private_key: string } {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) return parseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
   if (process.env.FIREBASE_SERVICE_ACCOUNT_PATH) return JSON.parse(fs.readFileSync(process.env.FIREBASE_SERVICE_ACCOUNT_PATH, "utf8"));
   throw new Error("Set FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_SERVICE_ACCOUNT_KEY");
 }
