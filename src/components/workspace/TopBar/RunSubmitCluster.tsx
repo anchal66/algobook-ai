@@ -38,7 +38,7 @@ export function RunSubmitCluster({ onRun, onSubmit, onVisualize, compact, classN
             </button>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{visualizable ? `Watch your code run step by step ${comboLabel(shortcutById("debugStart").combo)}` : "Visualize is available for Python and JavaScript"}</TooltipContent>
+        <TooltipContent side="bottom">{visualizable ? `Watch your code run step by step ${comboLabel(shortcutById("debugStart").combo)}` : "Visualize is available for Python, JavaScript and Java"}</TooltipContent>
       </Tooltip>
       <span className="h-4 w-px bg-line/70" />
       <Tooltip>

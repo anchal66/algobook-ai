@@ -113,6 +113,9 @@ export function runTrace(req: TraceRunRequest): Promise<Trace> {
   });
 }
 
+/** Adds the expected output and the first diverging step (also used for server-side Java traces). */
+export function finalizeTrace(t: Trace, expected?: string): Trace { return finalize(t, expected); }
+
 function finalize(t: Trace, expected?: string): Trace {
   const out: Trace = { ...t, expected };
   if (expected !== undefined) out.divergeAt = divergeAt(out);

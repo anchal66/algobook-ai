@@ -9,6 +9,11 @@ export type ApiErrorCode =
   | "QUOTA_EXCEEDED"
   | "LANGUAGE_NOT_READY"
   | "USE_CONTEST_ARENA"
+  /** Java visualizer: the learner's code could not be traced (syntax / compile error, too slow, no trace). */
+  | "TRACE_SYNTAX"
+  | "TRACE_COMPILE"
+  | "TRACE_TIMEOUT"
+  | "TRACE_FAILED"
   | "GONE"
   | "UPSTREAM"
   | "INTERNAL";

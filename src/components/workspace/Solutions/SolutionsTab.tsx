@@ -9,13 +9,13 @@ import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { ApiError, getEditorial, getSubmission, listSubmissions } from "@/lib/workspace/api";
 import { useWorkspace } from "@/store/workspace";
-import { isPro, useMe } from "@/store/me";
+import { isPro, quotaLeft, useMe } from "@/store/me";
 import type { EditorialDTO, SubmissionListItem } from "@/lib/workspace/types";
 import type { Language } from "@/types";
 import { CodeBlockWithTabs } from "@/components/workspace/Editorial/EditorialTab";
 import { ConfirmDialog, LOAD_CODE_COPY } from "@/components/workspace/Overlays/ConfirmDialog";
 import { replaceEditorValue } from "@/components/workspace/Code/editorRef";
-import { canVisualize, useVisualize } from "@/components/workspace/hooks/useVisualize";
+import { canVisualize, useVisualize, type VisualLanguage } from "@/components/workspace/hooks/useVisualize";
 
 const LANG_LABEL: Record<Language, string> = { java: "Java", python: "Python3", cpp: "C++", javascript: "JavaScript" };
 const LANGS: Language[] = ["java", "python", "cpp", "javascript"];
@@ -37,11 +37,19 @@ export function SolutionsTab({ onLoadCode }: { onLoadCode: (code: string) => voi
   const [pending, setPending] = useState<{ code: string } | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const { visualize } = useVisualize();
-  /** Visualizer v2: animate a reference approach (current language when traceable, else Python, else JavaScript). */
+  /**
+   * Visualizer v2: animate a reference approach — in the current language when it can be traced (Java only while the
+   * learner has Java visualizer runs left today, since each is a judge run), else Python, else JavaScript (free, in-browser).
+   */
+  const javaLeft = quotaLeft(useMe((st) => st.me), "visualizeJava");
+  const watchLang = (code: Partial<Record<Language, string>>): VisualLanguage | null => {
+    if (canVisualize(language) && code[language] && (language !== "java" || javaLeft > 0)) return language;
+    return code.python ? "python" : code.javascript ? "javascript" : null;
+  };
   const watch = (title: string, code: Partial<Record<Language, string>>) => {
-    const lang = canVisualize(language) && code[language] ? language : code.python ? "python" : code.javascript ? "javascript" : null;
+    const lang = watchLang(code);
     if (!lang) return;
-    void visualize(undefined, { code: code[lang]!, language: lang as "python" | "javascript", title });
+    void visualize(undefined, { code: code[lang]!, language: lang, title });
   };
 
   useEffect(() => {
@@ -109,8 +117,8 @@ export function SolutionsTab({ onLoadCode }: { onLoadCode: (code: string) => voi
                   {r.code[lang === "all" ? language : lang] && (
                     <button type="button" onClick={() => setPending({ code: r.code[lang === "all" ? language : lang]! })} className="flex h-8 items-center gap-1.5 rounded-[6px] bg-ws-chip px-3 text-xs font-medium text-fg-1 hover:bg-ws-hover"><Upload className="size-3.5" /> Load into editor</button>
                   )}
-                  {(r.code.python || r.code.javascript) && (
-                    <button type="button" onClick={() => watch(r.title, r.code)} title="Animate this solution on the selected test case" className="flex h-8 items-center gap-1.5 rounded-[6px] bg-brand-from/15 px-3 text-xs font-medium text-brand-to hover:bg-brand-from/25"><ScanEye className="size-3.5" /> Watch it run{canVisualize(language) && r.code[language] ? "" : r.code.python ? " (Python)" : " (JavaScript)"}</button>
+                  {watchLang(r.code) && (
+                    <button type="button" onClick={() => watch(r.title, r.code)} title="Animate this solution on the selected test case" className="flex h-8 items-center gap-1.5 rounded-[6px] bg-brand-from/15 px-3 text-xs font-medium text-brand-to hover:bg-brand-from/25"><ScanEye className="size-3.5" /> Watch it run{watchLang(r.code) === language ? "" : watchLang(r.code) === "python" ? " (Python)" : " (JavaScript)"}</button>
                   )}
                 </div>
               </div>

@@ -67,7 +67,8 @@ function exec(cmd: string, args: string[], cwd: string, timeoutMs: number, stdin
     let stdout = "", stderr = "", timedOut = false;
     const child = spawn(cmd, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
-    child.stdout.on("data", (d) => { if (stdout.length < 1_000_000) stdout += d.toString(); });
+    // generous: a Java visualizer trace is one JSON document of up to a few MB
+    child.stdout.on("data", (d) => { if (stdout.length < 32_000_000) stdout += d.toString(); });
     child.stderr.on("data", (d) => { if (stderr.length < 200_000) stderr += d.toString(); });
     child.on("error", (e) => { clearTimeout(timer); resolve({ code: 127, stdout, stderr: e.message, timedOut, ms: Date.now() - started }); });
     child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr, timedOut, ms: Date.now() - started }); });

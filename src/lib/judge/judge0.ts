@@ -2,7 +2,7 @@ import "server-only";
 import { env } from "@/lib/env";
 import { ApiError } from "@/lib/api/errors";
 import { LANGUAGES, LANGUAGE_KEYS } from "@/lib/judge/languages";
-import { JUDGE_BUSY_MESSAGE, reserveBatch } from "@/lib/judge/budget";
+import { JUDGE_BUSY_MESSAGE, reserveBatch, reserveTrace } from "@/lib/judge/budget";
 
 /** Judge0 status ids (https://ce.judge0.com/#statuses-and-languages). */
 export const JUDGE0_STATUS = {
@@ -145,6 +145,39 @@ export async function pollBatch(tokens: string[], timeoutMs = POLL_TIMEOUT_MS): 
     token: t, status: { id: JUDGE0_STATUS.INTERNAL_ERROR, description: "Timed out waiting for Judge0" },
     stdout: "", stderr: "", compile_output: "", message: "poll timeout", time: null, memory: null,
   });
+}
+
+export interface SingleItem extends BatchItem {
+  /** KB of output allowed (Judge0 default 5 MB). */
+  max_file_size?: number;
+  max_processes_and_or_threads?: number;
+}
+
+/**
+ * One non-batched submission — the Java visualizer. On RapidAPI single submissions have their own daily quota, so a
+ * trace never eats into the batches Run/Submit need; `reserveTrace()` keeps a separate app-wide cap for them.
+ */
+export async function runSingle(item: SingleItem, timeoutMs = POLL_TIMEOUT_MS): Promise<RawSubmission> {
+  if (isLocalBackend()) { const { runBatchLocal } = await import("@/lib/judge/local"); return (await runBatchLocal([item]))[0]; }
+  await reserveTrace();
+  const res = await judge0Fetch("/submissions?base64_encoded=true", { method: "POST", body: JSON.stringify({ ...item, source_code: b64(item.source_code), stdin: b64(item.stdin) }) });
+  const { token } = (await res.json()) as { token?: string };
+  if (!token) throw ApiError.upstream("Judge0 rejected the submission");
+  const started = Date.now();
+  const fields = "token,status,stdout,stderr,compile_output,message,time,memory";
+  while (Date.now() - started < timeoutMs) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    const raw = (await (await judge0Fetch(`/submissions/${token}?base64_encoded=true&fields=${fields}`)).json()) as Record<string, unknown>;
+    const status = raw.status as { id: number; description: string } | undefined;
+    const id = status?.id ?? 0;
+    if (id === JUDGE0_STATUS.IN_QUEUE || id === JUDGE0_STATUS.PROCESSING || id === 0) continue;
+    return {
+      token, status: { id, description: status?.description ?? "" },
+      stdout: unb64(raw.stdout as string | null), stderr: unb64(raw.stderr as string | null), compile_output: unb64(raw.compile_output as string | null),
+      message: unb64(raw.message as string | null), time: (raw.time as string | null) ?? null, memory: (raw.memory as number | null) ?? null,
+    };
+  }
+  return { token, status: { id: JUDGE0_STATUS.INTERNAL_ERROR, description: "Timed out waiting for Judge0" }, stdout: "", stderr: "", compile_output: "", message: "poll timeout", time: null, memory: null };
 }
 
 /** Submit + poll in one call; polling stops after `timeoutMs` (unfinished cases come back as internal errors). */

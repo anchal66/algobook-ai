@@ -4,7 +4,7 @@
  * Both the Python tracer (`python/tracer.ts`) and the JavaScript runtime (`js/runtime.ts`) emit exactly this.
  */
 
-export type TraceLanguage = "python" | "javascript";
+export type TraceLanguage = "python" | "javascript" | "java";
 
 /** Special scalars that JSON cannot carry natively. */
 export type SpecialValue = { sp: "undefined" | "inf" | "-inf" | "nan" | "bigint" | "del" | "repr"; v?: string };

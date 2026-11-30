@@ -142,7 +142,10 @@ export const patchSettings = (patch: Partial<{ editor: Partial<UserSettings["edi
 // ── Visualizer (Module 07) ──────────────────────────────────────────────────
 export const getDriver = (problemId: string, language: "python" | "javascript") =>
   apiFetch<{ language: "python" | "javascript"; driver: string }>(`/api/problems/${problemId}/driver?language=${language}`);
-export interface TraceExplainBody { language: "python" | "javascript"; code: string; caseInput: string; expected?: string; question: "step" | "chapter" | "failure"; windowText: string }
+/** Java visualizer: the server instruments the code, runs it on the judge and returns the trace (one judge run). */
+export const traceJava = (problemId: string, body: { code: string; stdin: string }) =>
+  apiFetch<{ trace: import("@/lib/trace/types").Trace }>(`/api/problems/${problemId}/trace`, { method: "POST", body: { language: "java", ...body } });
+export interface TraceExplainBody { language: "python" | "javascript" | "java"; code: string; caseInput: string; expected?: string; question: "step" | "chapter" | "failure"; windowText: string }
 export const traceExplainStream = (problemId: string, body: TraceExplainBody, onDelta: (t: string) => void, signal?: AbortSignal) =>
   new Promise<string>((resolve, reject) => {
     let full = "";

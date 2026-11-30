@@ -302,6 +302,9 @@ describe("roles", () => {
     expect(defaultListView(list([1, 2]), ["q"], false)).toBe("queue");
     expect(defaultListView(list([1, 2], "deque"), ["frontier2"], false)).toBe("queue");
     expect(defaultListView(list([1, 2]), ["heap"], false)).toBe("heap");
+    // Java collections: the runtime sends their class
+    expect(defaultListView(list([5, 1, 3], "PriorityQueue"), ["best"], false)).toBe("heap");
+    expect(defaultListView(list([1, 2], "Stack"), ["seen"], false)).toBe("stack");
     expect(defaultListView(list([3, 1, 2]), ["nums"], true)).toBe("bars");
     expect(defaultListView(list([3, 1, 2]), ["nums"], false)).toBe("cells");
   });

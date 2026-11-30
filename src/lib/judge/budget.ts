@@ -85,6 +85,31 @@ export async function reserveBatch(priority: BatchPriority = currentPriority()):
   });
 }
 
+// ── Java visualizer traces: single submissions, counted apart from batches ─────────────────────────────────────
+export const TRACE_BUSY_MESSAGE = "The Java visualizer has reached today's limit for the whole site — it resets at 00:00 UTC. Python and JavaScript visualizations still work, and Solutions → Watch it run animates the reference.";
+
+/** Daily cap for Java traces: `JUDGE0_TRACE_DAILY_CAP`, else 40 on the RapidAPI free tier (50 single submissions/day), else unlimited. */
+export function traceDailyCap(): number {
+  const raw = process.env.JUDGE0_TRACE_DAILY_CAP;
+  if (raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) return Number(raw);
+  const onRapid = !env.JUDGE0_AUTH_TOKEN && /rapidapi/.test(env.JUDGE0_HOST_HEADER ?? "");
+  return onRapid ? 40 : 0;
+}
+
+/** Reserves one Java trace for today (503 with a clear message at the cap; cap 0 = unlimited). */
+export async function reserveTrace(): Promise<{ used: number; cap: number }> {
+  const cap = traceDailyCap();
+  const today = todayKey();
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(REF());
+    const d = snap.data() ?? {};
+    const used = d.traceDate === today ? Number(d.traces ?? 0) : 0;
+    if (cap > 0 && used >= cap) throw new ApiError(503, "UPSTREAM", TRACE_BUSY_MESSAGE, { code: "TRACE_BUDGET", used, cap });
+    tx.set(REF(), { traceDate: today, traces: used + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return { used: used + 1, cap };
+  });
+}
+
 export interface BudgetStatus { date: string; used: number; cap: number; remaining: number; backgroundRemaining: number; reserve: number }
 
 export async function budgetStatus(): Promise<BudgetStatus> {

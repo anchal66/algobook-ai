@@ -28,6 +28,9 @@ export function listViews(obj: ListObj): ListView[] {
 export function defaultListView(obj: ListObj, names: string[], swapped: boolean): ListView {
   if (obj.t !== "list") return "cells";
   if (obj.cls === "deque") return "queue";
+  // Java collections carry their class: a PriorityQueue's items are already in binary-heap order
+  if (obj.cls === "PriorityQueue") return "heap";
+  if (obj.cls === "Stack") return "stack";
   if (names.some((n) => STACK_NAME.test(n))) return "stack";
   if (names.some((n) => HEAP_NAME.test(n))) return "heap";
   if (names.some((n) => QUEUE_NAME.test(n))) return "queue";

@@ -12,7 +12,7 @@ import { TRACE_EXPLAIN_INSTRUCTIONS, buildTraceExplainInput } from "@/lib/ai/pro
 export const maxDuration = 60;
 
 const BodySchema = z.object({
-  language: z.enum(["python", "javascript"]),
+  language: z.enum(["python", "javascript", "java"]),
   code: z.string().min(1).max(100_000),
   caseInput: z.string().max(4000),
   expected: z.string().max(4000).optional(),

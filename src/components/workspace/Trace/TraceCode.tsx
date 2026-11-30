@@ -11,7 +11,7 @@ import { useTrace } from "@/store/trace";
 import { EditorSkeleton } from "@/components/workspace/Code/MonacoEditor";
 import type { Trace } from "@/lib/trace/types";
 
-const MONACO_LANG = { python: "python", javascript: "javascript" } as const;
+const MONACO_LANG = { python: "python", javascript: "javascript", java: "java" } as const;
 
 export interface TraceCodeProps {
   trace: Trace;

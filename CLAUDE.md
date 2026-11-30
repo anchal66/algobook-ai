@@ -110,7 +110,8 @@ public/trace/python-worker.js   static module worker for Pyodide (see gotchas)
 ## Env (names only — see `src/lib/env.ts`)
 Server: `OPENAI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY|_PATH`, `CQ_PAYMENT_GATEWAY_URL`, `CQ_PAYMENT_GATEWAY_KEY`,
 `RAPIDAPI_KEY`, `JUDGE0_BASE_URL`, `JUDGE0_HOST_HEADER`, `JUDGE0_AUTH_TOKEN`, `JUDGE0_DAILY_CAP`, `JUDGE_BACKEND`,
-`ADMIN_UIDS`, `CRON_SECRET`, `PREGEN_*`, `AI_MODEL_OVERRIDE_<PURPOSE>`, `AI_REASONING_OVERRIDE_<PURPOSE>`.
+`ADMIN_UIDS`, `CRON_SECRET`, `PREGEN_*`, `AI_MODEL_OVERRIDE_<PURPOSE>`, `AI_REASONING_OVERRIDE_<PURPOSE>`,
+`JUDGE0_TRACE_DAILY_CAP` (Java visualizer runs/day, app-wide), `JAVA17_HOME` (local judge).
 Client: `NEXT_PUBLIC_FIREBASE_*`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GA_ID`.
 Missing `RAPIDAPI_KEY` only warns; Run/Submit then return 503.
 
@@ -141,8 +142,12 @@ Missing `RAPIDAPI_KEY` only warns; Run/Submit then return 503.
 - Rooms use polling (3 s lobby / 5 s arena), not Firestore listeners (D-16).
 - Recommendations follow the **project** (D-25): its focus topics bound recommendations, warm-ups, redirects and reused
   pool problems (`fitsTopicScope` in `practice/topics.ts`); its goal/level (not the profile) drive difficulty.
-- Java/C++ are not traceable in the visualizer yet (D-23/D-24: needs a self-hosted judge/tracer VPS); Java users can
-  watch the Python/JS reference via Solutions → "Watch it run".
+- Java is traced on the judge (D-27): `src/lib/trace/java/instrument.ts` inserts `AbTrace.enter/line/ret/exit` calls
+  (java-parser, server-only, ESM → loaded with dynamic `import()`, never adds line breaks), `runtime.ts` is the Java
+  `AbTrace` class (reflection heap, same delta format), `POST /api/problems/:id/trace` runs it as ONE Judge0 *single*
+  submission (separate RapidAPI quota from Run/Submit batches; app-wide cap `JUDGE0_TRACE_DAILY_CAP`, default 40;
+  plan quota `visualizeJava`). A JDI debugger cannot work there: the sandbox has no network, not even loopback.
+  `java.test.ts` compiles/runs real programs on the local JDK 17. C++ is still not traceable.
 - Python tracer rewrites the student's AST (`_ab_rd/_ab_ra/_ab_get/_ab_cmp`): helper names must not start with `__`
   (class-body name mangling). Python reports closure variables as locals — use `Step.params` for real call arguments.
 - In dev, React StrictMode runs effects twice: a second `runTrace` cancels the first (`TraceRunError("Cancelled")`) —
