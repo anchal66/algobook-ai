@@ -31,7 +31,8 @@
     "openai:check": "NODE_OPTIONS=--conditions=react-server tsx scripts/openai-check.ts",
     "rooms:inspect": "NODE_OPTIONS=--conditions=react-server tsx scripts/rooms-inspect.ts",
     "predev": "node scripts/copy-pyodide.mjs",
-    "prebuild": "node scripts/copy-pyodide.mjs"
+    "prebuild": "node scripts/copy-pyodide.mjs",
+    "judge:recheck": "NODE_OPTIONS=--conditions=react-server tsx scripts/judge-recheck.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

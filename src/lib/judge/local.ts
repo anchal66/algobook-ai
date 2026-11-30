@@ -1,5 +1,5 @@
 import "server-only";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -22,11 +22,27 @@ interface Runner {
   file: string;
 }
 
+/**
+ * The local judge must match production's Java (JDK 17), not whatever `javac` is first on PATH (often 11).
+ * `JAVA17_HOME` wins; on macOS `java_home -v 17` finds an installed 17; otherwise PATH.
+ */
+export const JAVA_RELEASE = 17;
+let javaHome: string | null | undefined;
+export function javaBin(tool: "java" | "javac"): string {
+  if (javaHome === undefined) {
+    javaHome = process.env.JAVA17_HOME || null;
+    if (!javaHome && process.platform === "darwin") {
+      try { javaHome = execFileSync("/usr/libexec/java_home", ["-v", String(JAVA_RELEASE)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null; } catch { javaHome = null; }
+    }
+  }
+  return javaHome ? path.join(javaHome, "bin", tool) : tool;
+}
+
 const RUNNERS: Record<number, Runner> = {
   [LANGUAGES.java.id]: {
     file: "Main.java",
-    compile: (dir, src) => exec("javac", ["-encoding", "UTF-8", "-d", dir, src], dir, 60_000).then((r) => (r.code === 0 ? { ok: true } : { ok: false, output: r.stderr || r.stdout })),
-    run: (dir) => ({ cmd: "java", args: ["-Xss64m", "-Xmx512m", "-cp", dir, "Main"] }),
+    compile: (dir, src) => exec(javaBin("javac"), ["-encoding", "UTF-8", "--release", String(JAVA_RELEASE), "-d", dir, src], dir, 60_000).then((r) => (r.code === 0 ? { ok: true } : { ok: false, output: r.stderr || r.stdout })),
+    run: (dir) => ({ cmd: javaBin("java"), args: ["-Xss64m", "-Xmx512m", "-cp", dir, "Main"] }),
   },
   [LANGUAGES.python.id]: { file: "main.py", run: (dir) => ({ cmd: "python3", args: [path.join(dir, "main.py")] }) },
   [LANGUAGES.cpp.id]: {
@@ -117,7 +133,7 @@ function raw(token: string, id: number, stdout: string, stderr: string, compile:
 
 /** Checks the host toolchain once (fails loudly like verifyLanguages does for Judge0). */
 export async function verifyLocalToolchain(): Promise<void> {
-  const checks: [string, string[]][] = [["javac", ["-version"]], ["java", ["-version"]], ["python3", ["--version"]], ["g++", ["--version"]], ["node", ["--version"]]];
+  const checks: [string, string[]][] = [[javaBin("javac"), ["-version"]], [javaBin("java"), ["-version"]], ["python3", ["--version"]], ["g++", ["--version"]], ["node", ["--version"]]];
   const missing: string[] = [];
   for (const [cmd, args] of checks) {
     const r = await exec(cmd, args, os.tmpdir(), 15_000);

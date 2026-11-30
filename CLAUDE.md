@@ -35,6 +35,8 @@ npm test               # vitest run (node env)
 ```
 - Dev without burning Judge0 quota: `JUDGE_BACKEND=local npm run dev` (launch config `dev-local`; uses the host
   toolchain, refused in production).
+  Java runs on JDK 17 everywhere: Judge0 language 91 in production, and the local judge picks `JAVA17_HOME` or
+  `java_home -v 17` (compiles with `--release 17`). After a runtime change: `npm run judge:recheck -- --lang java`.
 - Visualizer QA without a backend: launch config `dev-lab` → `/dev/visualizer` (dev builds only; 14 fixture programs
   through the real tracers). Without `.env.local`, `dev-lab` starts with obvious offline placeholders (pages render,
   API routes that need Firestore/OpenAI fail). Fixture integration test: `src/lib/trace/fixtures.test.ts`.

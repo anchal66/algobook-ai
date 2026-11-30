@@ -107,7 +107,7 @@ Deploy with `firebase deploy --only firestore:rules,firestore:indexes`. Indexes 
 **Language config** `languages.ts`:
 ```ts
 export const LANGUAGES = {
-  java:       { id: 62,  label: "Java",        ext: "java", mainFile: "Main.java", monaco: "java",       version: "OpenJDK 13"   },
+  java:       { id: 91,  label: "Java",        ext: "java", mainFile: "Main.java", monaco: "java",       version: "JDK 17"       }, // was 62 = OpenJDK 13 until 2026-11-30
   python:     { id: 71,  label: "Python3",     ext: "py",   monaco: "python",     version: "3.8" },
   cpp:        { id: 54,  label: "C++",         ext: "cpp",  monaco: "cpp",        version: "GCC 9" },
   javascript: { id: 63,  label: "JavaScript",  ext: "js",   monaco: "javascript", version: "Node 12" },
