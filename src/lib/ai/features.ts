@@ -99,7 +99,7 @@ export async function completeCode(o: { uid: string; language: Language; prefix:
 export async function generateInsights(project: WithId<Project>, uid: string): Promise<{ insights: Insights; costUsd: number }> {
   const res = await aiCall({
     purpose: "insights", schema: InsightsSchema, schemaName: "project_insights", instructions: INSIGHTS_INSTRUCTIONS,
-    input: buildInsightsInput({ title: project.title, description: project.description, purpose: project.purpose, durationDays: project.durationDays, experienceLevel: project.experienceLevel, goalType: project.goalType, templateId: project.templateId, selectedTopics: project.selectedTopics, progress: project.progress }),
+    input: buildInsightsInput({ title: project.title, description: project.description, purpose: project.purpose, durationDays: project.durationDays, weeklyHours: project.weeklyHours, experienceLevel: project.experienceLevel, goalType: project.goalType, templateId: project.templateId, selectedTopics: project.selectedTopics, progress: project.progress }),
     uid,
   });
   const data = alignInsightsWithProject(res.data, project);

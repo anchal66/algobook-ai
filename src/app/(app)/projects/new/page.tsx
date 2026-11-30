@@ -17,6 +17,7 @@ import { titleCase } from "@/lib/app/format";
 import { cn } from "@/lib/utils";
 
 const STEPS = ["Template", "Goal", "Details", "Review"] as const;
+const INITIAL: WizardState = { templateId: null, title: "", description: "", purpose: "", goalType: "daily-practice", experienceLevel: "intermediate", selectedTopics: [], durationDays: 30, weeklyHours: 6 };
 
 export default function NewProjectPage() {
   const { user } = useAuth();
@@ -24,14 +25,24 @@ export default function NewProjectPage() {
   const templates = useQuery(user ? "/api/templates" : null, listTemplates, { staleMs: 5 * 60_000 });
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [s, setS] = useState<WizardState>({ templateId: null, title: "", description: "", purpose: "", goalType: "daily-practice", experienceLevel: "intermediate", selectedTopics: [], durationDays: 30, weeklyHours: 6 });
+  const [s, setS] = useState<WizardState>(INITIAL);
   const set = (p: Partial<WizardState>) => setS((prev) => ({ ...prev, ...p }));
   const template = templates.data?.templates.find((t) => t.id === s.templateId) ?? null;
 
+  // What the last template filled in for the learner: switching template (or back to Custom) replaces only those values,
+  // never text or a duration the learner changed themselves.
+  const [auto, setAuto] = useState<Partial<Pick<WizardState, "title" | "description" | "purpose" | "durationDays" | "goalType">>>({});
   const pickTemplate = (t: TemplateDTO | null) => {
-    if (!t) { set({ templateId: null }); return; }
+    const keep = <K extends keyof typeof auto>(k: K, current: WizardState[K], fallback: WizardState[K]) => (!current || current === auto[k] || current === INITIAL[k] ? fallback : current);
+    if (!t) {
+      set({ templateId: null, title: keep("title", s.title, ""), description: keep("description", s.description, ""), purpose: keep("purpose", s.purpose, ""), durationDays: keep("durationDays", s.durationDays, 30), goalType: keep("goalType", s.goalType, "daily-practice") });
+      setAuto({});
+      return;
+    }
     const label = COMPANY_LABEL[t.company] ?? titleCase(t.company);
-    set({ templateId: t.id, durationDays: templateDuration(t.count), goalType: "interview-prep", title: s.title || `${label} interview prep`, description: s.description || t.description || `${t.count} ${label}-style problems, verified and ordered by the template.`, purpose: s.purpose || (t.purpose || `${label} interview`) });
+    const filled = { title: `${label} interview prep`, description: t.description || `${t.count} ${label}-style problems, verified and ordered by the template.`, purpose: t.purpose || `${label} interview`, durationDays: templateDuration(t.count), goalType: "interview-prep" as const };
+    set({ templateId: t.id, title: keep("title", s.title, filled.title), description: keep("description", s.description, filled.description), purpose: keep("purpose", s.purpose, filled.purpose), durationDays: keep("durationDays", s.durationDays, filled.durationDays), goalType: keep("goalType", s.goalType, filled.goalType) });
+    setAuto(filled);
   };
 
   // Leaving Details: topics the learner named in the description become the focus chips (shown on Review, editable).
@@ -50,7 +61,7 @@ export default function NewProjectPage() {
     if (!detailsValid) { setStep(2); toast.error("Project title and description are required."); return; }
     setBusy(true);
     try {
-      const { project } = await createProject({ title: s.title.trim(), description: s.description.trim(), purpose: s.purpose.trim(), durationDays: s.durationDays, experienceLevel: s.experienceLevel, goalType: s.goalType, selectedTopics: s.selectedTopics, templateId: s.templateId });
+      const { project } = await createProject({ title: s.title.trim(), description: s.description.trim(), purpose: s.purpose.trim(), durationDays: s.durationDays, weeklyHours: s.weeklyHours, experienceLevel: s.experienceLevel, goalType: s.goalType, selectedTopics: s.selectedTopics, templateId: s.templateId });
       track("project_create", { template: s.templateId, durationDays: s.durationDays });
       invalidate("/api/projects");
       // The overview's Plan tab requests the AI plan on mount (one call, cached server-side for 10 min).

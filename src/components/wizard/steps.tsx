@@ -1,10 +1,10 @@
 "use client";
 /** New-project wizard steps (Module 05 U-14). State lives in the page; each step is a pure view. */
+import { useState } from "react";
 import { Building2, Check, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Slider } from "@/components/ui/slider";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { COMPANY_LABEL } from "@/components/dashboard/ProjectCard";
@@ -26,7 +26,9 @@ export function suggestedTopics(s: Pick<WizardState, "title" | "description" | "
   if (s.templateId || s.topicsTouched || s.selectedTopics.length) return [];
   return topicsInDescription(`${s.title}\n${s.description}`);
 }
-export const DURATION_MIN = 7, DURATION_MAX = 90;
+export const DURATION_MIN = 7, DURATION_MAX = 90; // template auto-durations
+/** Any project duration the learner can pick (wizard Custom, Settings) — same limits as the API (1–365 days). */
+export const PROJECT_DURATION_MIN = 1, PROJECT_DURATION_MAX = 365;
 export const GOALS: { v: GoalType; title: string; text: string }[] = [
   { v: "interview-prep", title: "Interview prep", text: "A dated target — company-style problems that ramp in difficulty." },
   { v: "daily-practice", title: "Daily practice", text: "Stay sharp with a steady mix across topics." },
@@ -89,6 +91,46 @@ export function StepGoal({ s, set }: { s: WizardState; set: (p: Partial<WizardSt
   );
 }
 
+export const DURATION_CHOICES = [{ v: 7, label: "1 week" }, { v: 14, label: "2 weeks" }, { v: 30, label: "1 month" }, { v: 60, label: "2 months" }, { v: 90, label: "3 months" }] as const;
+const HOURS_CHOICES = [{ v: 2, label: "2 h" }, { v: 4, label: "4 h" }, { v: 6, label: "6 h" }, { v: 10, label: "10 h" }, { v: 15, label: "15 h" }] as const;
+
+/**
+ * Preset buttons + a "Custom" number box. Replaces the sliders (2026-11-30): on touch screens a slider in the scroll
+ * path changed the duration when the page was swiped (a 30-day project was saved as 10 days). The custom box accepts
+ * free typing (each valid number is applied at once, so tapping Continue never loses it) and clamps when it loses focus.
+ */
+function ChoiceRow({ label, unit, value, options, min, max, onChange }: { label: string; unit: string; value: number; options: readonly { v: number; label: string }[]; min: number; max: number; onChange: (v: number) => void }) {
+  const preset = options.some((o) => o.v === value);
+  const [custom, setCustom] = useState(!preset);
+  const [draft, setDraft] = useState(String(value));
+  const id = `w-${label.toLowerCase().replace(/\s+/g, "-")}`;
+  const commit = () => { const n = clampTo(Number(draft), min, max, value); onChange(n); setDraft(String(n)); };
+  return (
+    <div>
+      <div className="flex items-baseline justify-between"><Label id={`${id}-label`}>{label}</Label><span className="tabular text-sm font-semibold text-text-1">{value} {unit}</span></div>
+      <div role="radiogroup" aria-labelledby={`${id}-label`} className="mt-2 flex flex-wrap gap-1.5">
+        {options.map((o) => {
+          const on = !custom && o.v === value;
+          return <button key={o.v} type="button" role="radio" aria-checked={on} onClick={() => { setCustom(false); onChange(o.v); setDraft(String(o.v)); }} className={cn("h-8 rounded-full border px-3 text-sm transition-colors", on ? "border-brand bg-brand-soft text-brand" : "border-line text-text-2 hover:border-line-strong hover:text-text-1")}>{o.label}</button>;
+        })}
+        <button type="button" role="radio" aria-checked={custom} onClick={() => setCustom(true)} className={cn("h-8 rounded-full border px-3 text-sm transition-colors", custom ? "border-brand bg-brand-soft text-brand" : "border-line text-text-2 hover:border-line-strong hover:text-text-1")}>Custom</button>
+      </div>
+      {custom && (
+        <div className="mt-2 flex items-center gap-2">
+          <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={draft} onChange={(e) => { setDraft(e.target.value); const n = Number(e.target.value); if (Number.isInteger(n) && n >= min && n <= max) onChange(n); }} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} className="h-8 w-24" aria-label={`${label} (${unit})`} />
+          <span className="text-xs text-text-3">{unit} · {min}–{max}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Whole number within [min, max]; anything unparsable keeps `fallback`. */
+export function clampTo(n: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
 export function StepDetails({ s, set, templateCount }: { s: WizardState; set: (p: Partial<WizardState>) => void; templateCount: number | null }) {
   const perWeek = templateCount ? Math.round((templateCount / s.durationDays) * 7) : Math.max(2, Math.round(s.weeklyHours * 1.5));
   return (
@@ -114,15 +156,8 @@ export function StepDetails({ s, set, templateCount }: { s: WizardState; set: (p
         </div>
       </div>
       <div className="space-y-6 rounded-card border border-line bg-surface-1 p-5">
-        <div>
-          <div className="flex items-baseline justify-between"><Label>Duration</Label><span className="tabular text-sm font-semibold text-text-1">{s.durationDays} days</span></div>
-          <Slider className="mt-3" min={DURATION_MIN} max={DURATION_MAX} step={1} value={[s.durationDays]} onValueChange={([v]) => set({ durationDays: v })} aria-label="Duration in days" />
-          <div className="mt-1 flex justify-between text-2xs text-text-3"><span>1 week</span><span>3 months</span></div>
-        </div>
-        <div>
-          <div className="flex items-baseline justify-between"><Label>Weekly hours</Label><span className="tabular text-sm font-semibold text-text-1">{s.weeklyHours} h</span></div>
-          <Slider className="mt-3" min={1} max={30} step={1} value={[s.weeklyHours]} onValueChange={([v]) => set({ weeklyHours: v })} aria-label="Weekly hours" />
-        </div>
+        <ChoiceRow label="Duration" unit="days" value={s.durationDays} options={DURATION_CHOICES} min={PROJECT_DURATION_MIN} max={PROJECT_DURATION_MAX} onChange={(v) => set({ durationDays: v })} />
+        <ChoiceRow label="Weekly hours" unit="h" value={s.weeklyHours} options={HOURS_CHOICES} min={1} max={40} onChange={(v) => set({ weeklyHours: v })} />
         <div className="rounded-[10px] bg-card p-3 text-sm text-text-2">
           <p><span className="font-medium text-text-1">≈ {perWeek} problems / week</span>{templateCount ? ` to finish all ${templateCount} in ${s.durationDays} days.` : ` at ${s.weeklyHours} h/week.`}</p>
           {templateCount && perWeek > s.weeklyHours * 2 && <p className="mt-1 text-xs text-[#b58500] dark:text-medium">That&rsquo;s a brisk pace — consider a longer duration.</p>}

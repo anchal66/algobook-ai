@@ -6,8 +6,9 @@ import { ExperienceLevelSchema, GoalTypeSchema, serialize } from "@/lib/data/sch
 const CreateSchema = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
-  purpose: z.string().max(200).optional(),
+  purpose: projects.UserPurposeSchema.optional(),
   durationDays: z.number().int().min(1).max(365).optional(),
+  weeklyHours: z.number().int().min(1).max(40).optional(),
   experienceLevel: ExperienceLevelSchema.optional(),
   goalType: GoalTypeSchema.optional(),
   selectedTopics: z.array(z.string().trim().min(1)).max(30).optional(),

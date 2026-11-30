@@ -25,7 +25,7 @@ export type ProjectDTO = Serialized<WithId<Project>>;
 export type ProjectItemDTO = Serialized<WithId<ProjectItem>>;
 export const listProjects = () => apiFetch<{ projects: ProjectDTO[] }>("/api/projects");
 export interface CreateProjectBody {
-  title: string; description?: string; purpose?: string; durationDays?: number;
+  title: string; description?: string; purpose?: string; durationDays?: number; weeklyHours?: number;
   experienceLevel?: User["experienceLevel"]; goalType?: User["goalType"]; selectedTopics?: string[]; templateId?: string | null;
 }
 export const createProject = (body: CreateProjectBody) => apiFetch<{ project: ProjectDTO }>("/api/projects", { method: "POST", body });
@@ -40,7 +40,7 @@ export interface ProjectInsights {
   weeklyPlan: { week: number; focus: string[]; target: number }[];
 }
 export const getInsights = (id: string, force = false) =>
-  apiFetch<{ insights: ProjectInsights; cached: boolean }>(`/api/projects/${id}/insights`, { method: "POST", body: { force } });
+  apiFetch<{ insights: ProjectInsights; cached: boolean; retryAfterSec?: number }>(`/api/projects/${id}/insights`, { method: "POST", body: { force } });
 
 // ── Problems ────────────────────────────────────────────────────────────────
 export interface ExploreQuery {

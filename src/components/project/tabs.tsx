@@ -19,16 +19,30 @@ import { DifficultyBars } from "@/components/charts";
 import { useQuery, invalidate } from "@/lib/app/query";
 import { deleteProject, getActivity, getInsights, listSubmissions, patchProject, type ProjectDTO, type ProjectItemDTO, type ProjectInsights } from "@/lib/app/api";
 import { CORE_TOPICS, TOPIC_META } from "@/lib/practice/topics";
+import { PROJECT_DURATION_MAX, PROJECT_DURATION_MIN } from "@/components/wizard/steps";
+import { yearsSpanned } from "@/lib/app/timeline";
 import { fmtDate, fmtDuration, titleCase } from "@/lib/app/format";
 import { cn } from "@/lib/utils";
 
 // ── Plan ────────────────────────────────────────────────────────────────────
 export function PlanTab({ project }: { project: ProjectDTO }) {
   const cached = project.insights as (ProjectInsights & { generatedAt?: string }) | null;
-  const q = useQuery(`insights:${project.id}`, () => getInsights(project.id), { staleMs: 10 * 60_000, enabled: !cached });
-  const insights = (q.data?.insights ?? cached) as ProjectInsights | null;
+  // once a plan is built, refresh the project so the header/cards measure progress against it
+  const q = useQuery(`insights:${project.id}`, () => getInsights(project.id).then((r) => { invalidate("/api/projects"); return r; }), { staleMs: 10 * 60_000, enabled: !cached });
+  // The project document is the source of truth (it refreshes after saves/regenerates); the query only fills the gap
+  // while a plan is being built. Preferring a cached query result showed the old plan after Settings changes.
+  const insights = (cached ?? q.data?.insights ?? null) as ProjectInsights | null;
   const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => { setRefreshing(true); try { await getInsights(project.id, true); invalidate("/api/projects"); } catch (e) { toast.error(errorText(e)); } finally { setRefreshing(false); } };
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const res = await getInsights(project.id, true);
+      if (res.cached) toast.message(res.retryAfterSec ? `Your plan was just built — you can rebuild it again in ${res.retryAfterSec} s.` : "Your plan is up to date.");
+      else toast.success("Plan rebuilt");
+      invalidate(`insights:${project.id}`);
+      invalidate("/api/projects");
+    } catch (e) { toast.error(errorText(e)); } finally { setRefreshing(false); }
+  };
   const solved = project.progress.solved;
 
   if (!insights) {
@@ -89,7 +103,8 @@ export function PlanTab({ project }: { project: ProjectDTO }) {
 
 // ── Problems ────────────────────────────────────────────────────────────────
 export function ProblemsTab({ project, items }: { project: ProjectDTO; items: ProjectItemDTO[] }) {
-  const subs = useQuery(`/api/submissions?projectId=${project.id}&limit=50`, () => listSubmissions({ projectId: project.id, limit: 50 }), { staleMs: 30_000 });
+  // every page (the API caps a page at 50): with one page, older problems showed 0 attempts and no best time
+  const subs = useQuery(`/api/submissions?projectId=${project.id}&all=1`, () => listAllProjectSubmissions(project.id), { staleMs: 30_000 });
   const perProblem = useMemo(() => {
     const m = new Map<string, { attempts: number; best: number | null; hints: number; lastAt: string }>();
     for (const s of subs.data?.items ?? []) {
@@ -130,12 +145,25 @@ export function ProblemsTab({ project, items }: { project: ProjectDTO; items: Pr
   );
 }
 
+async function listAllProjectSubmissions(projectId: string, maxPages = 20) {
+  const items: Awaited<ReturnType<typeof listSubmissions>>["items"] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await listSubmissions({ projectId, limit: 50, cursor });
+    items.push(...res.items);
+    if (!res.nextCursor) break;
+    cursor = res.nextCursor;
+  }
+  return { items };
+}
+
 // ── Activity ────────────────────────────────────────────────────────────────
 export function ActivityTab({ project }: { project: ProjectDTO }) {
-  const year = new Date().getFullYear();
-  const q = useQuery(`/api/activity?year=${year}`, () => getActivity(year), { staleMs: 60_000 });
+  const years = yearsSpanned(project.createdAt);
+  const q = useQuery(`/api/activity?years=${years.join(",")}`, async () => ({ days: (await Promise.all(years.map((y) => getActivity(y)))).flatMap((r) => r.days) }), { staleMs: 60_000 });
   const days = (q.data?.days ?? []).filter((d) => d.projectIds.includes(project.id)).sort((a, b) => b.date.localeCompare(a.date));
   if (q.loading) return <Skeleton className="h-64" />;
+  if (q.error && !q.data) return <EmptyState title="Couldn't load activity" description={errorText(q.error)} action={<Button variant="outline" onClick={() => void q.refetch()}>Retry</Button>} />;
   if (days.length === 0) return <EmptyState title="No activity yet" description="Days you run or submit in this project show up here as a timesheet." />;
   const totals = days.reduce((a, d) => ({ sub: a.sub + d.submissions, acc: a.acc + d.accepted, time: a.time + d.timeSpentSec, xp: a.xp + d.xpEarned }), { sub: 0, acc: 0, time: 0, xp: 0 });
   return (
@@ -160,7 +188,10 @@ export function SettingsTab({ project }: { project: ProjectDTO }) {
   const [purpose, setPurpose] = useState(project.purpose);
   const [description, setDescription] = useState(project.description);
   const [topics, setTopics] = useState<string[]>(project.selectedTopics);
-  const [duration, setDuration] = useState(project.durationDays);
+  // free typing (a clamp per keystroke made "30" impossible to type over "10"); validated on save
+  const [durationText, setDurationText] = useState(String(project.durationDays));
+  const duration = Number(durationText);
+  const durationValid = Number.isInteger(duration) && duration >= PROJECT_DURATION_MIN && duration <= PROJECT_DURATION_MAX;
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -168,12 +199,20 @@ export function SettingsTab({ project }: { project: ProjectDTO }) {
 
   const save = async () => {
     if (!title.trim()) { toast.error("Title is required."); return; }
+    if (!durationValid) { toast.error("Duration must be a whole number of days between 1 and 365."); return; }
     setSaving(true);
-    try { await patchProject(project.id, { title: title.trim(), purpose, description, selectedTopics: topics, durationDays: duration }); invalidate("/api/projects"); toast.success("Project updated"); } catch (e) { toast.error(errorText(e)); } finally { setSaving(false); }
+    try {
+      await patchProject(project.id, { title: title.trim(), purpose: purpose.trim(), description, selectedTopics: topics, durationDays: duration });
+      setTitle(title.trim()); setPurpose(purpose.trim()); // saved trimmed: keep the form in sync so "Save" disables again
+      invalidate(`insights:${project.id}`); // a changed plan input clears the plan server-side; drop the cached copy too
+      invalidate("/api/projects");
+      toast.success("Project updated");
+    } catch (e) { toast.error(errorText(e)); } finally { setSaving(false); }
   };
   const remove = async () => {
     setDeleting(true);
-    try { await deleteProject(project.id); invalidate("/api/projects"); toast.success("Project deleted"); router.push("/projects"); } catch (e) { toast.error(errorText(e)); setDeleting(false); }
+    // leave the page before refreshing the cache, or the project refetch 404s and flashes "Project not found"
+    try { await deleteProject(project.id); toast.success("Project deleted"); router.push("/projects"); setTimeout(() => invalidate("/api/projects"), 0); } catch (e) { toast.error(errorText(e)); setDeleting(false); }
   };
 
   return (
@@ -182,7 +221,7 @@ export function SettingsTab({ project }: { project: ProjectDTO }) {
         <div className="grid gap-1.5"><Label htmlFor="p-title">Title</Label><Input id="p-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} /></div>
         <div className="grid gap-1.5"><Label htmlFor="p-purpose">Purpose</Label><Input id="p-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} maxLength={200} /></div>
         <div className="grid gap-1.5"><Label htmlFor="p-desc">Description</Label><Textarea id="p-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={3} /></div>
-        <div className="grid gap-1.5"><Label htmlFor="p-days">Duration (days)</Label><Input id="p-days" type="number" min={1} max={365} value={duration} onChange={(e) => setDuration(Math.min(365, Math.max(1, Number(e.target.value) || 1)))} className="w-32" /></div>
+        <div className="grid gap-1.5"><Label htmlFor="p-days">Duration (days)</Label><Input id="p-days" type="number" inputMode="numeric" min={1} max={365} value={durationText} onChange={(e) => setDurationText(e.target.value)} aria-invalid={!durationValid} aria-describedby="p-days-hint" className="w-32" /><span id="p-days-hint" className={cn("text-xs", durationValid ? "text-text-3" : "text-err")}>{durationValid ? "Changing topics or duration rebuilds the AI plan." : "Enter 1–365 days."}</span></div>
         <div>
           <Label>Focus topics</Label>
           <div className="mt-2 flex flex-wrap gap-1.5">{CORE_TOPICS.map((t) => { const on = topics.includes(t); return <button key={t} type="button" aria-pressed={on} onClick={() => setTopics(on ? topics.filter((x) => x !== t) : [...topics, t])} className={cn("h-8 rounded-full border px-3 text-sm transition-colors", on ? "border-brand bg-brand-soft text-brand" : "border-line text-text-2 hover:border-line-strong")}>{TOPIC_META[t].name}</button>; })}</div>

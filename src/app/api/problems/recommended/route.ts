@@ -14,7 +14,7 @@ export const GET = handler({ evt: "problems.recommended" }, async ({ user }) => 
   const [list, seenIds] = await Promise.all([projects.listForUser(user.uid, 10), getSeenProblemIds(user.uid)]);
   const real = list.find((p) => p.id !== user.doc.dailyProjectId && !p.purpose.startsWith("system:"));
   const project: WithId<Project> = real ?? {
-    id: "explore", uid: user.uid, title: "Explore", description: "", purpose: "explore", durationDays: 30,
+    id: "explore", uid: user.uid, title: "Explore", description: "", purpose: "explore", durationDays: 30, weeklyHours: 6,
     experienceLevel: user.doc.experienceLevel, goalType: user.doc.goalType, selectedTopics: [], templateId: null, insights: null,
     progress: { items: 0, solved: 0, attempting: 0, easy: 0, medium: 0, hard: 0, activeDays: 0, onTrack: true, expectedSolved: 0 },
     lastActivityAt: null, lastActivityDate: "", createdAt: Timestamp.now(),

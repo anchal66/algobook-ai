@@ -3,6 +3,7 @@
  * Loads the problem (+ project context), picks the language, reconciles drafts and seeds
  * the test cases (Module 03 W-07/W-10). Re-runs when the problem id changes.
  */
+import { invalidate } from "@/lib/app/query";
 import { useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError, getProblem, getProject, getRoomProblem } from "@/lib/workspace/api";
@@ -16,7 +17,12 @@ import type { ProblemDTO, ProjectResponse } from "@/lib/workspace/types";
 
 let projectCache: { id: string; data: ProjectResponse } | null = null;
 
-export function invalidateProjectCache(): void { projectCache = null; }
+/** After a submit / next problem: drop the workspace copy and the app-wide project + submission lists (project page, dashboard). */
+export function invalidateProjectCache(): void {
+  projectCache = null;
+  invalidate("/api/projects");
+  invalidate("/api/submissions");
+}
 
 export function seedCases(problem: ProblemDTO): CaseDraft[] {
   return problem.sampleTests.map((t, i) => ({ id: `s${i}`, values: toHuman(problem.params, t.input), custom: false, expected: t.expectedOutput }));

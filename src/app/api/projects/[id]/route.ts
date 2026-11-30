@@ -12,7 +12,7 @@ export const GET = handler({ evt: "projects.get" }, async ({ user, params }) => 
 const PatchSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(2000).optional(),
-  purpose: z.string().max(200).optional(),
+  purpose: projects.UserPurposeSchema.optional(),
   selectedTopics: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   durationDays: z.number().int().min(1).max(365).optional(),
 });

@@ -35,7 +35,7 @@ export const CHAT_INSTRUCTIONS = `You are AlgoBook's tutor for ONE algorithm pro
 export const COMPLETE_INSTRUCTIONS = `Continue the code at <CURSOR>. Output only the inserted text, no markdown, max 6 lines, match indentation. Do not implement the whole solution; complete the current statement or small block. If nothing sensible follows, output an empty string.`;
 
 export const INSIGHTS_INSTRUCTIONS = `You are an expert coding-practice planner. Based on the project details, produce a study plan as one JSON object matching the schema.
-- totalRecommended = easyCount + mediumCount + hardCount, a realistic pace for the duration (2–4 problems/day for interview-prep, 1–2 for daily-practice, 1–3 for learn-basics).
+- totalRecommended = easyCount + mediumCount + hardCount, a realistic pace for the duration (2–4 problems/day for interview-prep, 1–2 for daily-practice, 1–3 for learn-basics); when WEEKLY_HOURS is given, fit the weekly targets to it (≈ 40 min per Easy, 60 per Medium, 90 per Hard) and set estimatedHoursPerWeek close to it.
 - Difficulty mix: beginners ~60/30/10, intermediate ~30/50/20, advanced ~15/40/45 (Easy/Medium/Hard).
 - keyTopics: 5–8 focus topics from: array, string, hash map, two pointers, sliding window, stack, queue, linked list, binary search, sorting, recursion, tree, binary tree, bst, graph, bfs, dfs, dynamic programming, greedy, backtracking, heap, trie, bit manipulation, math, matrix.
 - When SELECTED_TOPICS is given, the learner only wants those: keyTopics and every weeklyPlan focus use only SELECTED_TOPICS plus the helper techniques hash map, sorting, two pointers, math, greedy (fewer than 5 keyTopics is fine).
@@ -147,7 +147,7 @@ export function buildCompleteInput(language: Language, prefix: string, suffix: s
 }
 
 export interface InsightsInput {
-  title: string; description: string; purpose: string; durationDays: number; experienceLevel: string; goalType: string;
+  title: string; description: string; purpose: string; durationDays: number; weeklyHours?: number; experienceLevel: string; goalType: string;
   templateId: string | null; selectedTopics: string[];
   progress?: { items: number; solved: number } | null;
 }
@@ -158,6 +158,7 @@ export function buildInsightsInput(i: InsightsInput): string {
     `DESCRIPTION: "${clip(i.description, 600)}"`,
     `PURPOSE: "${clip(i.purpose, 200)}"`,
     `DURATION_DAYS: ${i.durationDays}`,
+    i.weeklyHours ? `WEEKLY_HOURS: ${i.weeklyHours}` : "",
     `EXPERIENCE: ${i.experienceLevel}`,
     `GOAL: ${i.goalType}`,
     i.templateId ? `TEMPLATE: company interview list "${clip(i.templateId, 30)}"` : "TEMPLATE: none (custom project)",

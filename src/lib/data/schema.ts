@@ -310,6 +310,8 @@ export const ProjectSchema = z.object({
   description: z.string().max(2000).default(""),
   purpose: z.string().max(200).default(""),
   durationDays: z.number().int().min(1).max(365).default(30),
+  /** Hours per week the learner plans to spend (wizard); paces the AI plan. */
+  weeklyHours: z.number().int().min(1).max(40).default(6),
   experienceLevel: ExperienceLevelSchema.default("intermediate"),
   goalType: GoalTypeSchema.default("daily-practice"),
   selectedTopics: z.array(z.string()).default([]),

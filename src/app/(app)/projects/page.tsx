@@ -14,12 +14,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { NewProjectTile, ProjectCard, isSystemProject } from "@/components/dashboard/ProjectCard";
+import { projectProgress } from "@/lib/app/progress";
+import { useNow } from "@/lib/app/useNow";
+import { errorText } from "@/lib/app/errors";
 
 export default function ProjectsPage() {
   const { user } = useAuth();
   const me = useMe((s) => s.me);
   const projects = useQuery(user ? "/api/projects" : null, listProjects);
   const [q, setQ] = useState("");
+  // day resolution is enough for "ended": avoid re-filtering every second
+  const now = Math.floor(useNow() / 3_600_000) * 3_600_000;
   const [filter, setFilter] = useState<"active" | "done" | "all">("active");
   const dailyId = me?.user.dailyProjectId ?? null;
   const list = projects.data?.projects;
@@ -28,12 +33,12 @@ export default function ProjectsPage() {
     const all = (list ?? []).filter((p) => !isSystemProject(p) && p.id !== dailyId);
     const s = q.trim().toLowerCase();
     return all.filter((p) => {
-      const done = p.progress.items > 0 && p.progress.solved >= p.progress.items;
+      const done = projectProgress(p, now).done;
       if (filter === "active" && done) return false;
       if (filter === "done" && !done) return false;
       return !s || p.title.toLowerCase().includes(s) || p.purpose.toLowerCase().includes(s) || (p.templateId ?? "").includes(s);
     });
-  }, [list, q, filter, dailyId]);
+  }, [list, q, filter, dailyId, now]);
 
   return (
     <>
@@ -45,10 +50,12 @@ export default function ProjectsPage() {
         </div>
         <Segmented label="Project filter" value={filter} onChange={setFilter} options={[{ value: "active", label: "Active" }, { value: "done", label: "Completed" }, { value: "all", label: "All" }]} />
       </div>
-      {projects.loading ? (
+      {projects.error && !list ? (
+        <EmptyState icon={<FolderKanban />} title="Couldn't load your projects" description={errorText(projects.error)} action={<Button variant="brand" onClick={() => void projects.refetch()}>Retry</Button>} />
+      ) : projects.loading ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-56" />)}</div>
       ) : rows.length === 0 && !q ? (
-        <EmptyState icon={<FolderKanban />} title={filter === "done" ? "No completed projects yet" : "No projects yet"} description="Create your first project to start practicing with AI-verified problems planned around your goal." action={<Button asChild variant="brand"><Link href="/projects/new">Create a project</Link></Button>} />
+        <EmptyState icon={<FolderKanban />} title={filter === "done" ? "No completed projects yet" : filter === "active" && (list ?? []).some((p) => !isSystemProject(p) && p.id !== dailyId) ? "No active projects" : "No projects yet"} description={filter === "done" ? "Projects show here once their plan is finished or their dates are over." : "Create a project to start practicing with AI-verified problems planned around your goal."} action={<Button asChild variant="brand"><Link href="/projects/new">Create a project</Link></Button>} />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((p) => <ProjectCard key={p.id} project={p} />)}

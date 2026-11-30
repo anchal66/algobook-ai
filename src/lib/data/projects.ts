@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
 import { ApiError } from "@/lib/api/errors";
@@ -21,6 +22,7 @@ export interface CreateProjectInput {
   description?: string;
   purpose?: string;
   durationDays?: number;
+  weeklyHours?: number;
   experienceLevel?: Project["experienceLevel"];
   goalType?: Project["goalType"];
   selectedTopics?: string[];
@@ -178,6 +180,16 @@ export async function templateItemCount(templateId: string): Promise<number> {
 }
 
 /**
+ * `purpose` values the app uses to mark system projects (daily challenge, mock interviews). A learner typing one of
+ * them made their project vanish from every list (and possibly become the interview project), so the API rejects them.
+ */
+export function isReservedPurpose(purpose: string): boolean {
+  const p = purpose.trim().toLowerCase();
+  return p === "daily" || p === "interview" || p === "explore" || p.startsWith("system:");
+}
+export const UserPurposeSchema = z.string().max(200).refine((v) => !isReservedPurpose(v), { message: "That purpose is reserved — please describe your goal in other words." });
+
+/**
  * Finds or creates the user's system project (`purpose` = "daily" | "interview"): the daily challenge
  * and mock interviews solve through the normal workspace, which needs a project to submit into.
  */
@@ -247,12 +259,21 @@ export async function findProjectWithItem(uid: string, problemId: string, maxPro
   return hit >= 0 ? list[hit].id : null;
 }
 
+/** True when a settings patch changes what the AI study plan was built from (focus topics, duration). */
+export function planInputsChanged(project: Pick<Project, "selectedTopics" | "durationDays">, patch: Pick<ProjectPatch, "selectedTopics" | "durationDays">): boolean {
+  const topicsChanged = patch.selectedTopics !== undefined && [...patch.selectedTopics].sort().join() !== [...project.selectedTopics].sort().join();
+  const durationChanged = patch.durationDays !== undefined && patch.durationDays !== project.durationDays;
+  return topicsChanged || durationChanged;
+}
+
 export interface ProjectPatch { title?: string; description?: string; purpose?: string; selectedTopics?: string[]; durationDays?: number }
 /** Module 05: owner-only project settings update. */
 export async function update(id: string, uid: string, patch: ProjectPatch): Promise<WithId<Project>> {
   const project = await getOwned(id, uid);
   const clean: Record<string, unknown> = {};
   for (const k of ["title", "description", "purpose", "selectedTopics", "durationDays"] as const) if (patch[k] !== undefined) clean[k] = patch[k];
+  // the AI plan is built from topics and duration: drop it when they change so the Plan tab rebuilds it
+  if (planInputsChanged(project, patch)) clean.insights = null;
   if (Object.keys(clean).length) await adminDb.collection(COL).doc(project.id).update(clean);
   return (await get(project.id))!;
 }
