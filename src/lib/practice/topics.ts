@@ -169,3 +169,61 @@ export function difficultyInText(text: string): "Easy" | "Medium" | "Hard" | nul
   if (/\beasy\b/.test(t)) return "Easy";
   return null;
 }
+
+/**
+ * Techniques that ride along with almost any topic without changing what a problem is "about" (an array problem
+ * that uses a hash map or sorting is still array practice). Anything else on a problem must be a topic the learner
+ * asked for — otherwise an "array" learner gets a DP or graph problem that merely takes an array as input.
+ */
+export const HELPER_TOPICS: ReadonlySet<CoreTopic> = new Set<CoreTopic>(["array", "hash map", "sorting", "math", "two pointers", "greedy"]);
+
+/** Topics so basic that "a topic that builds on it" is not "part of it" (DP builds on arrays but is not array practice). */
+const FOUNDATION_TOPICS: ReadonlySet<CoreTopic> = new Set<CoreTopic>(["array", "string", "recursion", "math", "sorting", "two pointers"]);
+
+/**
+ * True when a problem with these tags is practice for the `allowed` topics: at least one tag is allowed, and every
+ * other known tag is a helper technique, a sub-topic of an allowed topic (bfs/dfs under graph, bst under binary tree)
+ * or a prerequisite of an accepted topic (graph under bfs, recursion/stack under dfs, recursion under DP).
+ */
+export function fitsTopicScope(tags: readonly string[], allowed: readonly string[]): boolean {
+  const scope = new Set<string>(normalizeTags([...allowed]));
+  if (!scope.size) return true;
+  const known = normalizeTags([...tags]);
+  if (!known.some((t) => scope.has(t))) return false;
+  // accepted = chosen topics + their sub-topics on this problem, then (to a fixpoint) the prerequisites of anything accepted
+  const accepted = new Set<string>(scope);
+  for (const t of known) if (getPrerequisites(t).some((p) => scope.has(p) && !FOUNDATION_TOPICS.has(p))) accepted.add(t);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const t of known) if (!accepted.has(t) && [...accepted].some((a) => getPrerequisites(a).includes(t))) { accepted.add(t); grew = true; }
+  }
+  return known.every((t) => accepted.has(t) || HELPER_TOPICS.has(t));
+}
+
+/** Alias words too common in plain English to count as a topic in a free-form description. */
+const AMBIGUOUS_IN_PROSE = new Set(["set", "map", "design", "counting", "enumeration", "simulation", "sort", "bits", "grid", "interval", "intervals", "dp"]);
+/** Phrases that contain a topic word but mean something else ("full stack developer"). */
+const NOT_A_TOPIC = /\b(full|tech|software|web|mern|mean|lamp)[\s-]+stack\b|\bstack\s?overflow\b|\bqueue\s+(?:system|service)s?\b|\bmath(?:s|ematics)?\s+(?:degree|teacher|exam)s?\b/g;
+
+/**
+ * Topics a learner names in a project title/description ("I just want to practise arrays and graphs"), for
+ * pre-selecting the wizard's focus chips. Stricter than `topicsInText`: ambiguous everyday words are ignored.
+ */
+export function topicsInDescription(text: string, max = 6): CoreTopic[] {
+  let t = ` ${text.toLowerCase().replace(NOT_A_TOPIC, " ").replace(/[^a-z0-9+#]+/g, " ")} `;
+  const out: CoreTopic[] = [];
+  const names: [string, CoreTopic][] = [
+    ...CORE_TOPICS.map((c) => [c, c] as [string, CoreTopic]),
+    ...Object.entries(TAG_ALIASES).filter(([a]) => !AMBIGUOUS_IN_PROSE.has(a)).map(([a, c]) => [a.replace(/-/g, " "), c] as [string, CoreTopic]),
+    ["dynamic programming", "dynamic programming"], ["dp", "dynamic programming"], ["hashmaps", "hash map"], ["hash maps", "hash map"], ["linked lists", "linked list"],
+    ["binary trees", "binary tree"], ["binary search trees", "bst"], ["bsts", "bst"], ["heaps", "heap"], ["tries", "trie"], ["matrices", "matrix"], ["recursive", "recursion"],
+  ];
+  names.sort((a, b) => b[0].length - a[0].length);
+  for (const [name, canon] of names) {
+    if (out.length >= max) break;
+    if (!t.includes(` ${name} `)) continue;
+    if (!out.includes(canon)) out.push(canon);
+    t = t.split(` ${name} `).join("  "); // "binary search tree" must not also count as "binary search" + "tree"
+  }
+  return out;
+}

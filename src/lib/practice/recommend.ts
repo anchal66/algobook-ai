@@ -11,11 +11,14 @@ import type { Difficulty, Project, ProjectItem, RecommendationReason, TemplatePo
 import { CORE_TOPICS, INTERVIEW_PATTERNS, difficultyInText, getPrerequisites, normalizeTags, topicsInText, type CoreTopic } from "@/lib/practice/topics";
 import { WEAK_THRESHOLD, weakTopics } from "@/lib/practice/mastery";
 import { getDueTopics, type DueTopic } from "@/lib/practice/srs";
-import { difficultyForRating, shiftDifficulty } from "@/lib/practice/rating";
+import { LEVEL_RATING_OFFSET, difficultyForRating, shiftDifficulty } from "@/lib/practice/rating";
 import { computePracticeState, familiarTopics, getCalibrationSpec, getSessionGuidance, getStateGuidance, shouldStartCalibration, type TopicStrategy, type UserLike } from "@/lib/practice/state";
 
 export const PREREQ_REDIRECT_BELOW = 45;
 export const PREREQ_MIN_SOLVED = 2;
+/** "Learn the basics": a topic stays on Easy until it has this many solves and this mastery; never Hard. */
+export const BASICS_EASY_SOLVES = 3;
+export const BASICS_EASY_MASTERY = 60;
 const RECENT_ITEMS = 3;
 
 export interface Recommendation {
@@ -32,6 +35,8 @@ export interface Recommendation {
   promptTopicsForPool: string[];
   /** Runner-up topics from the bandit. */
   alternates: string[];
+  /** Topics the learner explicitly chose (request > topic filter > project focus); null = AI-recommended mix. Reused problems must fit it. */
+  scopeTopics: string[] | null;
   state: ReturnType<typeof computePracticeState>;
   strategy: TopicStrategy | "calibration" | "template" | "prompt";
   /** True when the route should persist `calibration: {complete:false, step:0}` (returning user). */
@@ -116,9 +121,10 @@ function pct(n: number): string {
   return `${Math.round(n)}%`;
 }
 
-export function prerequisiteGap(skills: Record<string, TopicSkill>, topic: string): { topic: string; mastery: number; solved: number } | null {
+export function prerequisiteGap(skills: Record<string, TopicSkill>, topic: string, scope?: ReadonlySet<string> | null): { topic: string; mastery: number; solved: number } | null {
   let worst: { topic: string; mastery: number; solved: number } | null = null;
   for (const p of getPrerequisites(topic)) {
+    if (scope && !scope.has(p)) continue; // the learner chose their topics: never redirect outside them
     const s = skills[p];
     const mastery = s?.mastery ?? 0;
     const solved = s?.solved ?? 0;
@@ -134,22 +140,49 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
   const rand = rng(input.seed ?? (existingItems.length * 7919 + (user.stats.totalSolved + 1) * 104729 + user.stats.totalFailed * 31));
   const skills = user.topicSkills;
   const facts: string[] = [];
-  const state = computePracticeState(user, today);
-  const startCalibration = shouldStartCalibration(user, today);
+  // The project's goal and level (chosen in the wizard) drive this project's recommendations, not the profile defaults.
+  const learner = { ...user, experienceLevel: project.experienceLevel ?? user.experienceLevel, goalType: project.goalType ?? user.goalType };
+  const state = computePracticeState(learner, today);
+  const startCalibration = shouldStartCalibration(learner, today);
   const calibrationStep = startCalibration ? 0 : user.calibration.step;
   const session = getSessionGuidance(input.sessionHealthScore);
   const recent = recentTags(existingItems);
+  // topic filter (explicit filter ∪ project focus) — also scopes calibration and prerequisite redirects
+  const filter = normalizeTags([...(input.topicFilter ?? []), ...(input.topicFilter?.length ? [] : project.selectedTopics)]);
+  const filterSet = filter.length ? new Set<string>(filter) : null;
+  const scopeTopics: string[] | null = filter.length ? [...filter] : null;
+  // The project's focus is a hard boundary for prerequisite redirects; a one-off topic request (skill tree) is not —
+  // "practise DFS" with no graph basics still starts with graphs, as documented in the reason.
+  const projectFocus = normalizeTags(project.selectedTopics);
+  const redirectScope = projectFocus.length ? new Set<string>(projectFocus) : null;
 
   // ── calibration (returning user) ──
   if (startCalibration || !user.calibration.complete) {
-    const spec = getCalibrationSpec(user, calibrationStep);
+    const spec = getCalibrationSpec(user, calibrationStep, filter);
     if (spec) {
       facts.push(`Returning after a break — calibration step ${calibrationStep + 1} of 3`);
       facts.push(`${spec.difficulty} problem on ${spec.topic}`);
       return {
         difficulty: spec.difficulty, topics: [spec.topic], avoidTopics: [], isCalibration: true, templateEntry: null,
         reason: { short: `Calibration step ${calibrationStep + 1}/3`, detail: spec.reason, facts },
-        rationaleFacts: facts, promptTopicsForPool: [spec.topic], alternates: [], state, strategy: "calibration", startCalibration,
+        rationaleFacts: facts, promptTopicsForPool: [spec.topic], alternates: [], scopeTopics, state, strategy: "calibration", startCalibration,
+        sessionMessage: session.message || null,
+      };
+    }
+  }
+
+  // ── "Returning after a break" project: its first three problems are the calibration warm-up (wizard promise) ──
+  if (learner.goalType === "returning-after-break" && existingItems.length < 3 && user.stats.totalSolved + user.stats.totalFailed > 0) {
+    const step = existingItems.length;
+    const spec = getCalibrationSpec(user, step, filter);
+    if (spec) {
+      facts.push(`Returning after a break — warm-up ${step + 1} of 3`);
+      facts.push(`${spec.difficulty} problem on ${spec.topic}`);
+      if (filterSet) facts.push(`Constrained to your topics: ${filter.join(", ")}`);
+      return {
+        difficulty: spec.difficulty, topics: [spec.topic], avoidTopics: [], isCalibration: true, templateEntry: null,
+        reason: { short: `Warm-up ${step + 1}/3`, detail: spec.reason, facts },
+        rationaleFacts: facts, promptTopicsForPool: [spec.topic], alternates: [], scopeTopics, state, strategy: "calibration", startCalibration: false,
         sessionMessage: session.message || null,
       };
     }
@@ -161,7 +194,7 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
   const familiar = familiarTopics(skills);
   const practiced = new Set(Object.keys(skills).filter((t) => skills[t].attempts > 0));
   const unpracticed = CORE_TOPICS.filter((t) => !practiced.has(t));
-  const guidance = getStateGuidance(state, user.goalType);
+  const guidance = getStateGuidance(state, learner.goalType);
   facts.push(`Practice state: ${state}`);
 
   // ── strategy set ──
@@ -193,9 +226,7 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
       strict = false;
   }
 
-  // ── topic filter (explicit filter ∪ project focus) ──
-  const filter = normalizeTags([...(input.topicFilter ?? []), ...(input.topicFilter?.length ? [] : project.selectedTopics)]);
-  const filterSet = filter.length ? new Set<string>(filter) : null;
+  // ── candidates (topic filter, else the strategy) ──
   const pool: string[] = filterSet
     ? [...filter]
     : strict ? [...new Set(strategySet)] : [...CORE_TOPICS];
@@ -212,7 +243,10 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
       reason = { short: `Weak topic: ${primary}`, detail: `Your mastery in "${primary}" is ${pct(primarySkill?.mastery ?? 0)} — below ${WEAK_THRESHOLD}%. Focused practice here strengthens it fastest.`, facts };
       break;
     case "new-topics":
-      reason = { short: `New topic: ${primary}`, detail: `Introducing "${primary}" — a topic you haven't practised yet. Breadth builds a stronger foundation.`, facts };
+      // with a topic focus the pick may be a topic already started: say so instead of "haven't practised yet"
+      reason = primarySkill?.attempts
+        ? { short: `Your focus: ${primary}`, detail: `Building on "${primary}" — one of your chosen topics (${primarySkill.solved} solved so far).`, facts }
+        : { short: `New topic: ${primary}`, detail: `Introducing "${primary}" — a topic you haven't practised yet. Breadth builds a stronger foundation.`, facts };
       break;
     case "familiar": {
       const d = due.find((x) => x.topic === primary);
@@ -239,25 +273,35 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
   const dueFact = due.find((x) => x.topic === primary);
   if (dueFact) facts.push(dueFact.overdueDays > 0 ? `Due for review ${dueFact.overdueDays} day(s) ago` : "Due for review today");
 
-  // ── difficulty: Elo band → state bias → session adjust ──
-  const band = difficultyForRating(user.stats.rating + topicRatingOffset(primarySkill));
+  // ── difficulty: Elo band (+ level head start) → state bias → session adjust → learn-basics cap ──
+  const levelOffset = LEVEL_RATING_OFFSET[learner.experienceLevel] ?? 0;
+  const band = difficultyForRating(user.stats.rating + topicRatingOffset(primarySkill) + levelOffset);
   let difficulty: Difficulty = band;
   if (guidance.difficultyBias === "Easy") difficulty = "Easy";
   else if (guidance.difficultyBias === "Medium" && band === "Easy") difficulty = "Medium";
-  facts.push(`Rating ${Math.round(user.stats.rating)} → ${band}${difficulty !== band ? ` (state bias → ${difficulty})` : ""}`);
+  facts.push(`Rating ${Math.round(user.stats.rating)}${levelOffset ? ` (+${levelOffset} ${learner.experienceLevel})` : ""} → ${band}${difficulty !== band ? ` (state bias → ${difficulty})` : ""}`);
   if (session.difficultyAdjust !== 0) {
     const adjusted = shiftDifficulty(difficulty, session.difficultyAdjust);
     if (adjusted !== difficulty) facts.push(`Session health ${Math.round(input.sessionHealthScore ?? 0)} → ${adjusted}`);
     difficulty = adjusted;
   }
+  const basicsCap = (topic: string, d: Difficulty): Difficulty => {
+    if (learner.goalType !== "learn-basics") return d;
+    const s = skills[topic];
+    if (!s || s.solved < BASICS_EASY_SOLVES || s.mastery < BASICS_EASY_MASTERY) return "Easy";
+    return d === "Hard" ? "Medium" : d;
+  };
+  const capped = basicsCap(primary, difficulty);
+  if (capped !== difficulty) facts.push(`Learning the basics: ${capped} until ${primary} is solid (${BASICS_EASY_SOLVES} solves, ${BASICS_EASY_MASTERY}% mastery)`);
+  difficulty = capped;
 
   // ── prerequisite redirect ──
   let strategy: Recommendation["strategy"] = guidance.topicStrategy;
-  const gap = prerequisiteGap(skills, primary);
+  const gap = prerequisiteGap(skills, primary, redirectScope);
   if (gap) {
     const original = primary;
     topics = [gap.topic];
-    difficulty = difficultyForRating(user.stats.rating + topicRatingOffset(skills[gap.topic]));
+    difficulty = basicsCap(gap.topic, difficultyForRating(user.stats.rating + topicRatingOffset(skills[gap.topic]) + levelOffset));
     if (difficulty === "Hard") difficulty = "Medium";
     reason = {
       short: `Prerequisite: ${gap.topic}`,
@@ -294,7 +338,7 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
         difficulty: d, topics: t, avoidTopics: recent.filter((x) => !t.includes(x as CoreTopic)).slice(0, 5),
         reason: { short: `Your request: ${t.join(", ")}`, detail: `You asked for ${t.join(" and ")} at ${d} level.`, facts },
         isCalibration: false, templateEntry: null, rationaleFacts: facts, promptTopicsForPool: t, alternates,
-        state, strategy, startCalibration, sessionMessage: session.message || null,
+        scopeTopics: promptTopics.length ? [...promptTopics] : scopeTopics, state, strategy, startCalibration, sessionMessage: session.message || null,
       };
     }
   }
@@ -302,7 +346,7 @@ export function recommendPure(input: RecommendPureInput): Recommendation {
   return {
     difficulty, topics, avoidTopics: recent.filter((t) => !topics.includes(t)).slice(0, 5), reason, isCalibration: false, templateEntry: null,
     rationaleFacts: facts, promptTopicsForPool: [...new Set([...topics, ...alternates])].slice(0, 3), alternates,
-    state, strategy, startCalibration, sessionMessage: session.message || null,
+    scopeTopics, state, strategy, startCalibration, sessionMessage: session.message || null,
   };
 }
 
@@ -402,7 +446,7 @@ export function templateRecommendation(user: UserLike, pick: ScoredPoolEntry, co
         : `Smart-picked "${pick.entry.title}" (${pick.entry.difficulty}) from the ${company} list. ${weakHit ? `Aligns with your weak topic "${weakHit}".` : dueHit ? `Due for spaced review on "${dueHit}".` : "Best fit for your current level."}`,
       facts,
     },
-    isCalibration: false, templateEntry: { ...pick.entry, company }, rationaleFacts: facts, promptTopicsForPool: pick.topics, alternates: [],
+    isCalibration: false, templateEntry: { ...pick.entry, company }, rationaleFacts: facts, promptTopicsForPool: pick.topics, alternates: [], scopeTopics: null,
     state: computePracticeState(user, today), strategy: "template", startCalibration: false, sessionMessage: null,
   };
 }

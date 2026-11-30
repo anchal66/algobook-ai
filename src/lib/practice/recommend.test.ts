@@ -93,10 +93,10 @@ describe("recommender v2 (P-06)", () => {
     expect(r.difficulty).toBe("Easy");
   });
 
-  it("interview-prep goal uses interview patterns at ≥ Medium", () => {
+  it("interview-prep goal (the project's) uses interview patterns at ≥ Medium", () => {
     const skills: Record<string, ReturnType<typeof practiced>> = {};
     for (const t of CORE_TOPICS) skills[t] = practiced(70, { solved: 4, attempts: 5 });
-    const r = rec({ goalType: "interview-prep", stats: { totalSolved: 100, lastActiveDate: TODAY, rating: 1000 }, topicSkills: skills });
+    const r = rec({ stats: { totalSolved: 100, lastActiveDate: TODAY, rating: 1000 }, topicSkills: skills }, { project: { ...project, goalType: "interview-prep" } });
     expect(r.state).toBe("interview-prep");
     expect(r.difficulty).toBe("Medium");
     expect(r.reason.short).toMatch(/^Interview pattern:/);

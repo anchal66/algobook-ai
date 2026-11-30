@@ -8,7 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { COMPANY_LABEL } from "@/components/dashboard/ProjectCard";
-import { CORE_TOPICS, TOPIC_META } from "@/lib/practice/topics";
+import { CORE_TOPICS, TOPIC_META, topicsInDescription, type CoreTopic } from "@/lib/practice/topics";
 import type { TemplateDTO } from "@/lib/app/api";
 import type { ExperienceLevel, GoalType } from "@/types";
 import { titleCase } from "@/lib/app/format";
@@ -17,6 +17,14 @@ import { cn } from "@/lib/utils";
 export interface WizardState {
   templateId: string | null; title: string; description: string; purpose: string;
   goalType: GoalType; experienceLevel: ExperienceLevel; selectedTopics: string[]; durationDays: number; weeklyHours: number;
+  /** The learner clicked a focus chip: never auto-fill topics from the description after that. */
+  topicsTouched?: boolean;
+}
+
+/** Focus topics named in the title/description, when the learner has not picked any chips themselves. */
+export function suggestedTopics(s: Pick<WizardState, "title" | "description" | "selectedTopics" | "topicsTouched" | "templateId">): CoreTopic[] {
+  if (s.templateId || s.topicsTouched || s.selectedTopics.length) return [];
+  return topicsInDescription(`${s.title}\n${s.description}`);
 }
 export const DURATION_MIN = 7, DURATION_MAX = 90;
 export const GOALS: { v: GoalType; title: string; text: string }[] = [
@@ -91,10 +99,16 @@ export function StepDetails({ s, set, templateCount }: { s: WizardState; set: (p
         <div className="grid gap-1.5"><Label htmlFor="w-purpose">Purpose <span className="text-text-3">(shown on the card)</span></Label><Input id="w-purpose" value={s.purpose} onChange={(e) => set({ purpose: e.target.value })} maxLength={200} placeholder="SDE-2 loop at Google in 6 weeks" /></div>
         <div>
           <Label>Focus topics <span className="text-text-3">(optional — leave empty for AI-recommended topics)</span></Label>
+          {suggestedTopics(s).length > 0 && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-2" role="status">
+              <span>From your description: <span className="text-text-1">{suggestedTopics(s).map((t) => TOPIC_META[t].name).join(", ")}</span> — we&apos;ll focus on these.</span>
+              <button type="button" className="text-brand hover:underline" onClick={() => set({ topicsTouched: true })}>Keep AI-recommended</button>
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {CORE_TOPICS.map((t) => {
               const on = s.selectedTopics.includes(t);
-              return <button key={t} type="button" aria-pressed={on} onClick={() => set({ selectedTopics: on ? s.selectedTopics.filter((x) => x !== t) : [...s.selectedTopics, t] })} className={cn("h-8 rounded-full border px-3 text-sm transition-colors", on ? "border-brand bg-brand-soft text-brand" : "border-line text-text-2 hover:border-line-strong hover:text-text-1")}>{TOPIC_META[t].name}</button>;
+              return <button key={t} type="button" aria-pressed={on} onClick={() => set({ topicsTouched: true, selectedTopics: on ? s.selectedTopics.filter((x) => x !== t) : [...s.selectedTopics, t] })} className={cn("h-8 rounded-full border px-3 text-sm transition-colors", on ? "border-brand bg-brand-soft text-brand" : "border-line text-text-2 hover:border-line-strong hover:text-text-1")}>{TOPIC_META[t].name}</button>;
             })}
           </div>
         </div>

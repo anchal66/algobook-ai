@@ -79,20 +79,25 @@ export function getStateGuidance(state: PracticeState, goal: GoalType): StateGui
 
 export interface CalibrationSpec { difficulty: Difficulty; topic: string; reason: string }
 
-/** Step 0: easy familiar · step 1: medium familiar · step 2: easy weakest · step ≥ 3: done. */
-export function getCalibrationSpec(user: UserLike, step: number): CalibrationSpec | null {
+/**
+ * Step 0: easy familiar · step 1: medium familiar · step 2: easy weakest · step ≥ 3: done.
+ * With `scope` (the project's chosen topics) every step stays inside it.
+ */
+export function getCalibrationSpec(user: UserLike, step: number, scope: readonly string[] = []): CalibrationSpec | null {
   if (step >= CALIBRATION_STEPS) return null;
-  const solved = Object.entries(user.topicSkills).filter(([, s]) => s.solved > 0).sort((a, b) => b[1].mastery - a[1].mastery).map(([t]) => t);
-  const weak = weakTopics(user.topicSkills);
+  const inScope = (t: string) => !scope.length || scope.includes(t);
+  const solved = Object.entries(user.topicSkills).filter(([t, s]) => s.solved > 0 && inScope(t)).sort((a, b) => b[1].mastery - a[1].mastery).map(([t]) => t);
+  const weak = weakTopics(user.topicSkills).filter(inScope);
+  const first = scope[0] ?? "array";
   if (step === 0) {
-    const t = solved[0] ?? "array";
+    const t = solved[0] ?? first;
     return { difficulty: "Easy", topic: t, reason: `Welcome back! A warm-up on "${t}" to ease you in.` };
   }
   if (step === 1) {
-    const t = solved[1] ?? solved[0] ?? "string";
+    const t = solved[1] ?? solved[0] ?? scope[1] ?? (scope.length ? first : "string");
     return { difficulty: "Medium", topic: t, reason: `Checking your comfort level — a medium "${t}" problem on a topic you know.` };
   }
-  const t = weak[0] ?? solved[solved.length - 1] ?? "array";
+  const t = weak[0] ?? solved[solved.length - 1] ?? first;
   return { difficulty: "Easy", topic: t, reason: `Quick recap on "${t}" — your weakest area. Nail this and we resume normal practice.` };
 }
 

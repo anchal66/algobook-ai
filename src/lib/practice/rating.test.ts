@@ -42,10 +42,13 @@ describe("Elo rating (P-05)", () => {
     expect(ratedOutcomeFor({ accepted: true, attemptNumber: 2, alreadyAccepted: true })).toBeNull();
   });
 
-  it("difficulty band is the seed closest to rating + 100", () => {
-    expect(difficultyForRating(1200)).toBe("Easy");    // 1300 → Easy(1100) is 200 away, Medium(1500) 200 — tie keeps Easy
-    expect(difficultyForRating(1250)).toBe("Medium");
-    expect(difficultyForRating(1650)).toBe("Hard");
+  it("difficulty bands: a new learner stays on Easy until 1350, Hard from 1700", () => {
+    expect(difficultyForRating(1200)).toBe("Easy");
+    expect(difficultyForRating(1216)).toBe("Easy"); // one Easy solve must not jump to Medium
+    expect(difficultyForRating(1349)).toBe("Easy");
+    expect(difficultyForRating(1350)).toBe("Medium");
+    expect(difficultyForRating(1699)).toBe("Medium");
+    expect(difficultyForRating(1700)).toBe("Hard");
     expect(difficultyForRating(900)).toBe("Easy");
   });
 

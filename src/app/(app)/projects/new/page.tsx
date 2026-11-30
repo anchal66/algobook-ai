@@ -10,7 +10,7 @@ import { useQuery, invalidate } from "@/lib/app/query";
 import { createProject, listTemplates, type TemplateDTO } from "@/lib/app/api";
 import { PageHeader } from "@/components/shell/AppShell";
 import { Button } from "@/components/ui/button";
-import { StepDetails, StepGoal, StepReview, StepTemplate, templateDuration, type WizardState } from "@/components/wizard/steps";
+import { StepDetails, StepGoal, StepReview, StepTemplate, suggestedTopics, templateDuration, type WizardState } from "@/components/wizard/steps";
 import { COMPANY_LABEL } from "@/components/dashboard/ProjectCard";
 import { track } from "@/lib/analytics";
 import { titleCase } from "@/lib/app/format";
@@ -32,6 +32,15 @@ export default function NewProjectPage() {
     if (!t) { set({ templateId: null }); return; }
     const label = COMPANY_LABEL[t.company] ?? titleCase(t.company);
     set({ templateId: t.id, durationDays: templateDuration(t.count), goalType: "interview-prep", title: s.title || `${label} interview prep`, description: s.description || t.description || `${t.count} ${label}-style problems, verified and ordered by the template.`, purpose: s.purpose || (t.purpose || `${label} interview`) });
+  };
+
+  // Leaving Details: topics the learner named in the description become the focus chips (shown on Review, editable).
+  const next = () => {
+    if (step === 2) {
+      const detected = suggestedTopics(s);
+      if (detected.length) set({ selectedTopics: detected, topicsTouched: true });
+    }
+    setStep(step + 1);
   };
 
   const detailsValid = s.title.trim().length > 0 && s.description.trim().length > 0;
@@ -79,7 +88,7 @@ export default function NewProjectPage() {
       <div className="mt-8 flex items-center justify-between border-t border-line pt-5">
         <Button variant="ghost" onClick={() => (step === 0 ? (window.history.length > 1 ? router.back() : router.push("/projects")) : setStep(step - 1))} disabled={busy}><ArrowLeft className="size-4" /> {step === 0 ? "Cancel" : "Back"}</Button>
         {step < STEPS.length - 1 ? (
-          <Button variant="brand" onClick={() => setStep(step + 1)} disabled={!canNext}>Continue <ArrowRight className="size-4" /></Button>
+          <Button variant="brand" onClick={next} disabled={!canNext}>Continue <ArrowRight className="size-4" /></Button>
         ) : (
           <Button variant="brand" size="lg" loading={busy} onClick={() => void submit()}><Rocket className="size-4" /> Create project &amp; start</Button>
         )}

@@ -61,17 +61,21 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-/** Difficulty whose seed rating is closest to `rating + 100` (pushes slightly upward). */
+/**
+ * Difficulty band for a (topic-adjusted) learner rating. Everyone starts at 1200, so the bands decide how fast a learner
+ * moves up: Medium from 1350 (≈ 8–10 clean Easy solves for a beginner), Hard from 1700. Until 2026-11-30 this was
+ * "the seed closest to rating + 100", which flipped a brand-new learner to Medium after a single Easy solve.
+ */
+export const BAND_MEDIUM_FROM = 1350;
+export const BAND_HARD_FROM = 1700;
 export function difficultyForRating(rating: number): Difficulty {
-  const target = rating + 100;
-  let best: Difficulty = "Easy";
-  let bestDist = Infinity;
-  for (const d of ["Easy", "Medium", "Hard"] as Difficulty[]) {
-    const dist = Math.abs(RATING_SEED[d] - target);
-    if (dist < bestDist) { best = d; bestDist = dist; }
-  }
-  return best;
+  if (rating >= BAND_HARD_FROM) return "Hard";
+  if (rating >= BAND_MEDIUM_FROM) return "Medium";
+  return "Easy";
 }
+
+/** Head start from the self-reported level (project wizard): beginner "mostly Easy", intermediate "Easy → Medium", advanced "Medium → Hard". */
+export const LEVEL_RATING_OFFSET = { beginner: 0, intermediate: 100, advanced: 250 } as const;
 
 export const DIFFICULTY_ORDER: Difficulty[] = ["Easy", "Medium", "Hard"];
 

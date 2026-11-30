@@ -38,6 +38,8 @@ export const INSIGHTS_INSTRUCTIONS = `You are an expert coding-practice planner.
 - totalRecommended = easyCount + mediumCount + hardCount, a realistic pace for the duration (2–4 problems/day for interview-prep, 1–2 for daily-practice, 1–3 for learn-basics).
 - Difficulty mix: beginners ~60/30/10, intermediate ~30/50/20, advanced ~15/40/45 (Easy/Medium/Hard).
 - keyTopics: 5–8 focus topics from: array, string, hash map, two pointers, sliding window, stack, queue, linked list, binary search, sorting, recursion, tree, binary tree, bst, graph, bfs, dfs, dynamic programming, greedy, backtracking, heap, trie, bit manipulation, math, matrix.
+- When SELECTED_TOPICS is given, the learner only wants those: keyTopics and every weeklyPlan focus use only SELECTED_TOPICS plus the helper techniques hash map, sorting, two pointers, math, greedy (fewer than 5 keyTopics is fine).
+- GOAL learn-basics: hardCount = 0.
 - milestones: exactly 3 (Foundation ≈30%, Intermediate ≈65%, Advanced =100% of totalRecommended), each with a one-sentence description of what reaching it means.
 - weeklyPlan: one entry per week of the project (cap 12 weeks; merge weeks if longer), each with 1–4 focus topics and a problem-count target; targets sum to ≈ totalRecommended.
 - tip: one motivational/strategic sentence specific to this project.`;

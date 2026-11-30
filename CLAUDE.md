@@ -137,6 +137,8 @@ Missing `RAPIDAPI_KEY` only warns; Run/Submit then return 503.
   `firestore.missing_index`; add the index to `firebase/firestore.indexes.json` and `npm run db:deploy`.
 - Two `ApiError` classes exist: client (`src/lib/api-client.ts`) and server (`src/lib/api/errors.ts`).
 - Rooms use polling (3 s lobby / 5 s arena), not Firestore listeners (D-16).
+- Recommendations follow the **project** (D-25): its focus topics bound recommendations, warm-ups, redirects and reused
+  pool problems (`fitsTopicScope` in `practice/topics.ts`); its goal/level (not the profile) drive difficulty.
 - Java/C++ are not traceable in the visualizer yet (D-23/D-24: needs a self-hosted judge/tracer VPS); Java users can
   watch the Python/JS reference via Solutions → "Watch it run".
 - Python tracer rewrites the student's AST (`_ab_rd/_ab_ra/_ab_get/_ab_cmp`): helper names must not start with `__`

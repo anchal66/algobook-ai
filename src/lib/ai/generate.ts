@@ -10,7 +10,7 @@ import { REPAIR_LADDER, generationPolicyFor, modelFor, repairEffortFor, type Mod
 import { fromHuman } from "@/lib/judge/human";
 import { ProblemSpecSchema, type ProblemSpec } from "@/lib/ai/schemas";
 import { GEN_INSTRUCTIONS, REPAIR_INSTRUCTIONS, buildGenInput, buildRepairInput, type GenInputContext, type JudgeFeedbackCase, type RepairFeedback } from "@/lib/ai/prompts";
-import { normalizeTags } from "@/lib/practice/topics";
+import { fitsTopicScope, normalizeTags } from "@/lib/practice/topics";
 
 /**
  * Verified generation pipeline (Module 02 §3.3):
@@ -28,6 +28,8 @@ export interface GenerationRecommendation {
   reason: { short: string; detail: string };
   isCalibration: boolean;
   templateEntry?: { title: string; number: number; difficulty: Difficulty; company: string } | null;
+  /** Topics the learner explicitly chose; reused problems must fit them (see `fitsTopicScope`). */
+  scopeTopics?: string[] | null;
 }
 
 export interface GenerationContext {
@@ -206,6 +208,11 @@ export async function findReusable(ctx: GenerationContext): Promise<{ problem: p
   let costUsd = 0;
   const candidates: problems.ProblemPublic[] = [];
   const push = (p: problems.ProblemPublic) => { if (!candidates.some((c) => c.id === p.id) && !exclude.includes(p.id) && p.status === "verified") candidates.push(p); };
+  // A pool problem is about every topic it is tagged with: an "array" learner must not get a DP/graph problem that
+  // merely takes an array. Prompt matches are only scoped when the learner chose topics (a "like Two Sum" request is not).
+  const tagScope = [...new Set([...(rec.scopeTopics ?? []), ...rec.topics])];
+  const fitsTags = (p: problems.ProblemPublic) => fitsTopicScope(p.tags, tagScope);
+  const fitsPrompt = (p: problems.ProblemPublic) => !rec.scopeTopics?.length || fitsTopicScope(p.tags, rec.scopeTopics);
 
   if (rec.templateEntry) {
     for (const p of await problems.findByTemplateTitle(rec.templateEntry.title, { excludeIds: exclude })) push(p);
@@ -215,7 +222,7 @@ export async function findReusable(ctx: GenerationContext): Promise<{ problem: p
       const e = await embed(ctx.userPrompt, { uid: ctx.uid ?? undefined });
       costUsd += e.costUsd;
       const near = await problems.findNearest(e.embedding, 8, { status: "verified", maxDistance: REUSE_PROMPT_DISTANCE });
-      for (const p of near) if (p.difficulty === rec.difficulty) push(p);
+      for (const p of near) if (p.difficulty === rec.difficulty && fitsPrompt(p)) push(p);
     } catch (e) {
       console.warn(JSON.stringify({ evt: "generate.reuse_embedding_skipped", message: (e as Error).message?.slice(0, 200) }));
     }
@@ -223,10 +230,11 @@ export async function findReusable(ctx: GenerationContext): Promise<{ problem: p
   if (!candidates.length) {
     const tagSets = rec.topics.length > 1 ? [rec.topics, ...rec.topics.map((t) => [t])] : [rec.topics];
     for (const tags of tagSets) {
-      const res = await problems.search({ tags, difficulty: rec.difficulty, status: "verified", excludeIds: exclude, limit: 20 });
+      const res = await problems.search({ tags, difficulty: rec.difficulty, status: "verified", excludeIds: exclude, limit: 50 });
       for (const s of res.items) {
+        if (!fitsTopicScope(s.tags, tagScope)) continue; // summaries carry tags: skip the full read for misfits
         const full = await problems.getPublic(s.id);
-        if (full) push(full);
+        if (full && fitsTags(full)) push(full);
       }
       if (candidates.length) break;
     }

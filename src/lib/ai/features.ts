@@ -5,6 +5,7 @@ import * as submissions from "@/lib/data/submissions";
 import * as projects from "@/lib/data/projects";
 import { ApiError } from "@/lib/api/errors";
 import { aiCall, aiStream } from "@/lib/ai/client";
+import { alignInsightsWithProject } from "@/lib/ai/insights-align";
 import { EditorialSchema, InsightsSchema, ReviewSchema, type ChatTurn, type Editorial, type Insights } from "@/lib/ai/schemas";
 import {
   CHAT_INSTRUCTIONS, COMPLETE_INSTRUCTIONS, EDITORIAL_INSTRUCTIONS, EXPLAIN_ERROR_INSTRUCTIONS, HINT3_INSTRUCTIONS, INSIGHTS_INSTRUCTIONS, REVIEW_INSTRUCTIONS,
@@ -101,8 +102,7 @@ export async function generateInsights(project: WithId<Project>, uid: string): P
     input: buildInsightsInput({ title: project.title, description: project.description, purpose: project.purpose, durationDays: project.durationDays, experienceLevel: project.experienceLevel, goalType: project.goalType, templateId: project.templateId, selectedTopics: project.selectedTopics, progress: project.progress }),
     uid,
   });
-  const data = res.data;
-  data.totalRecommended = data.easyCount + data.mediumCount + data.hardCount;
+  const data = alignInsightsWithProject(res.data, project);
   await projects.setInsights(project.id, { ...data, model: res.model });
   return { insights: data, costUsd: res.costUsd };
 }
