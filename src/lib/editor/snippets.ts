@@ -1,6 +1,7 @@
 /**
- * Keyword / type / snippet completion lists for Java (ported from v1) and Python
- * (Module 03 W-08). C++ and JavaScript rely on Monaco's built-in word suggestions.
+ * Keyword / type / snippet completion lists for Python (Module 03 W-08). Java has its own scope- and type-aware
+ * provider (`src/lib/editor/java/`, lazy-loaded by MonacoEditor); the static Java lists below are kept only as a
+ * reference and are no longer registered. C++ and JavaScript rely on Monaco's built-in word suggestions.
  */
 import type * as Monaco from "monaco-editor";
 
@@ -71,7 +72,7 @@ export const PYTHON_SNIPPETS: SnippetDef[] = [
   { label: "print", insertText: "print(${1})", detail: "Print" },
 ];
 
-/** Registers keyword/type/snippet providers for Java and Python. Returns a disposer. */
+/** Registers the keyword/type/snippet provider for Python. Returns a disposer. */
 export function registerSnippetProviders(monaco: typeof Monaco): Monaco.IDisposable {
   const make = (keywords: string[], types: string[], snippets: SnippetDef[]): Monaco.languages.CompletionItemProvider => ({
     provideCompletionItems(model, position) {
@@ -88,7 +89,5 @@ export function registerSnippetProviders(monaco: typeof Monaco): Monaco.IDisposa
       return { suggestions };
     },
   });
-  const a = monaco.languages.registerCompletionItemProvider("java", make(JAVA_KEYWORDS, JAVA_TYPES, JAVA_SNIPPETS));
-  const b = monaco.languages.registerCompletionItemProvider("python", make(PYTHON_KEYWORDS, PYTHON_TYPES, PYTHON_SNIPPETS));
-  return { dispose: () => { a.dispose(); b.dispose(); } };
+  return monaco.languages.registerCompletionItemProvider("python", make(PYTHON_KEYWORDS, PYTHON_TYPES, PYTHON_SNIPPETS));
 }

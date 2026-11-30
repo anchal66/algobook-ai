@@ -1,7 +1,8 @@
 "use client";
 /**
  * Monaco wrapper (Module 03 W-07/W-08/W-09): themes, options from settings, snippets, cursor
- * tracking, Vim/Emacs, AI inline completion. Loaded through next/dynamic in CodePanel.
+ * tracking, Vim/Emacs, AI inline completion, Java code intelligence (lazy, Java editors only).
+ * Loaded through next/dynamic in CodePanel.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
@@ -63,6 +64,14 @@ export function MonacoEditor({ value, language, onChange, onReady, vimStatusEl, 
 
   useInlineCompletion(monaco, editor);
   useKeyBinding(editor, editorSettings.keyBinding, vimStatusEl);
+
+  // Scope/type-aware Java completion + parameter hints: its own chunk, fetched when a Java editor first mounts.
+  useEffect(() => {
+    if (!monaco || language !== "java") return;
+    let cancelled = false;
+    void import("@/lib/editor/java/monaco-provider").then((m) => { if (!cancelled) m.registerJavaIntelligence(monaco); });
+    return () => { cancelled = true; };
+  }, [monaco, language]);
 
   useEffect(() => {
     if (!editor) return;
