@@ -1,0 +1,82 @@
+{"evt":"generate.adopted_reference_outputs","round":0,"title":"Evaluate a Nested Operator Expression","adopted":1,"of":9}
+  ✓ Evaluate a Nested Operator Expression (Medium/recursion) firstPass=false adopted=1 repairs=0 cost=$0.0058 78456 ms tests=3+9
+  [12/15] generating
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1745,"cachedTokens":1489,"outputTokens":10165,"reasoningTokens":7972,"costUsd":0.005123,"latencyMs":69472,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [12/15] validating
+{"evt":"ai.call","purpose":"embed","model":"text-embedding-3-small","inputTokens":95,"cachedTokens":0,"outputTokens":0,"reasoningTokens":0,"costUsd":0.000002,"latencyMs":431,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.dedupe_skipped","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [12/15] verifying r0
+  ✓ Largest Consecutive-Value Subtree (Medium/tree) firstPass=true adopted=0 repairs=0 cost=$0.0051 70380 ms tests=2+10
+  [13/15] generating
+{"evt":"ai.truncated","purpose":"generate","outputTokens":16000,"reasoningTokens":16000,"head":"","tail":""}
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1717,"cachedTokens":1489,"outputTokens":16000,"reasoningTokens":16000,"costUsd":0.008038,"latencyMs":123362,"ok":false,"error":"incomplete: max_output_tokens"}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.compact_retry","reason":"Model output was cut off (max_output_tokens); raise maxOutputTokens or reduce verbosity"}
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1770,"cachedTokens":1489,"outputTokens":13324,"reasoningTokens":9778,"costUsd":0.006705,"latencyMs":96448,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [13/15] validating
+{"evt":"ai.call","purpose":"embed","model":"text-embedding-3-small","inputTokens":95,"cachedTokens":0,"outputTokens":0,"reasoningTokens":0,"costUsd":0.000002,"latencyMs":590,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.dedupe_skipped","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [13/15] verifying r0
+{"evt":"generate.adopted_reference_outputs","round":0,"title":"Count Tree Pairs Within a Distance Band","adopted":1,"of":9}
+  ✓ Count Tree Pairs Within a Distance Band (Hard/binary tree) firstPass=false adopted=1 repairs=0 cost=$0.0067 221023 ms tests=2+9
+  [14/15] generating
+{"evt":"ai.truncated","purpose":"generate","outputTokens":16000,"reasoningTokens":14618,"head":"{\"title\":\"Depth-Bounded Key Counts in BST Subtrees\",\"slug\":\"depth-bounded-key-counts-in-bst-subtrees\",\"difficulty\":\"Hard\",\"tags\":[\"bst\",\"tree\",\"sorting\",\"binary search\"],\"statementMd\":\"You are given the root of a binary search tree with distinct integer keys and a 2D integer array `queries`. Each row of `queries` has the form `[nodeValue, low, high, minDepth, maxDepth]`, where `nodeValue` identifi","tail":",5,7,null,10,13]\\n3 5\\n9 7 11 1 3\\n2 0 6 2 3\\n6 7 13 1 100\\n\",\"expectedOutput\":\"[3,2,6]\"},{\"input\":\"[0,-4,4,-6,-2,2,6]\\n4 5\\n0 1 5 1 1\\n-4 -6 -2 1 9\\n4 100 200 0 2\\n0 -10 10 2 2\\n\",\"expectedOutput\":\"["}
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1717,"cachedTokens":1489,"outputTokens":16000,"reasoningTokens":14618,"costUsd":0.008038,"latencyMs":114511,"ok":false,"error":"incomplete: max_output_tokens"}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.compact_retry","reason":"Model output was cut off (max_output_tokens); raise maxOutputTokens or reduce verbosity"}
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1770,"cachedTokens":1489,"outputTokens":13018,"reasoningTokens":10259,"costUsd":0.006552,"latencyMs":91443,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [14/15] validating
+{"evt":"ai.call","purpose":"embed","model":"text-embedding-3-small","inputTokens":103,"cachedTokens":0,"outputTokens":0,"reasoningTokens":0,"costUsd":0.000002,"latencyMs":890,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.dedupe_skipped","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [14/15] verifying r0
+  ✓ Count Bounded Ancestor Gaps in a BST (Hard/bst) firstPass=true adopted=0 repairs=0 cost=$0.0066 207327 ms tests=2+10
+  [15/15] generating
+{"evt":"ai.call","purpose":"generate","model":"gpt-6-luna","inputTokens":1721,"cachedTokens":1489,"outputTokens":10542,"reasoningTokens":6814,"costUsd":0.005309,"latencyMs":71945,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [15/15] validating
+{"evt":"ai.call","purpose":"embed","model":"text-embedding-3-small","inputTokens":107,"cachedTokens":0,"outputTokens":0,"reasoningTokens":0,"costUsd":0.000002,"latencyMs":1302,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.dedupe_skipped","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+{"evt":"generate.static_failed","round":0,"title":"Cheapest Capacity to Seal the Network","errors":["hiddenTests[9] input does not match the params encoding: param \"source\" (int): expected one token on the line, got \"0 1 999999999\"; param \"sink\" (int): expected one token on the line, got \"0 1 999999999\""]}
+  [15/15] repairing r1 gpt-6-luna
+{"evt":"ai.call","purpose":"repair","model":"gpt-6-luna","inputTokens":5127,"cachedTokens":0,"outputTokens":3988,"reasoningTokens":1139,"costUsd":0.002507,"latencyMs":22013,"ok":true}
+{"evt":"aiUsage.log_failed","message":"FIREBASE_SERVICE_ACCOUNT_KEY is set but is not valid JSON. Paste the full service account JSON as one line."}
+  [15/15] verifying r1
+{"evt":"generate.adopted_reference_outputs","round":1,"title":"Cheapest Capacity to Seal the Network","adopted":1,"of":10}
+  ✓ Cheapest Capacity to Seal the Network (Hard/graph) firstPass=false adopted=1 repairs=1 cost=$0.0078 95834 ms tests=2+10
+
+SUMMARY {
+  "generations": 15,
+  "firstPassRate": "66.7%",
+  "verifiedWithoutRepair": "93.3% (first pass + adopted reference outputs)",
+  "afterRepairRate": "100.0%",
+  "repairSuccessRate": "100.0% (5/5)",
+  "meanCostUsd": "0.0042",
+  "p50Ms": 67166,
+  "p95Ms": 221023,
+  "byDifficulty": {
+    "Easy": {
+      "n": 5,
+      "ok": 5,
+      "firstPass": 4
+    },
+    "Medium": {
+      "n": 7,
+      "ok": 7,
+      "firstPass": 5
+    },
+    "Hard": {
+      "n": 3,
+      "ok": 3,
+      "firstPass": 1
+    }
+  }
+}
+
+[exited with code 0]

@@ -45,7 +45,7 @@ export interface PurposePolicy {
 }
 
 export const MODEL_POLICY: Record<AiPurpose, PurposePolicy> = {
-  generate: { model: LUNA, reasoning: "high", verbosity: "low", maxOutputTokens: 16000 }, // reasoning tokens count against this budget (measured: 4–8k on `high`)
+  generate: { model: LUNA, reasoning: "high", verbosity: "low", maxOutputTokens: 24000 }, // ceiling (Hard); reasoning tokens count against it — per-difficulty budgets in GENERATE_BUDGET
   repair: { model: LUNA, reasoning: "xhigh", verbosity: "low", maxOutputTokens: 20000 },
   driver: { model: LUNA, reasoning: "medium", verbosity: "low", maxOutputTokens: 8000 },
   hint3: { model: LUNA, reasoning: "low", verbosity: "low", maxOutputTokens: 1200 },
@@ -86,11 +86,17 @@ export function repairEffortFor(kind: "static" | "judge", rung: { model: ModelId
 export function generationPolicyFor(difficulty: "Easy" | "Medium" | "Hard"): { reasoning: ReasoningEffort; maxOutputTokens: number } {
   const base = reasoningFor("generate") ?? "high";
   const override = process.env.AI_REASONING_OVERRIDE_GENERATE;
+  // an override may raise effort beyond what the per-difficulty budgets assume, so it gets the full ceiling
   if (override && EFFORTS.has(override)) return { reasoning: override as ReasoningEffort, maxOutputTokens: MODEL_POLICY.generate.maxOutputTokens };
-  if (difficulty === "Easy") return { reasoning: "medium", maxOutputTokens: 12000 };
-  if (difficulty === "Medium") return { reasoning: base, maxOutputTokens: 14000 };
-  return { reasoning: base, maxOutputTokens: MODEL_POLICY.generate.maxOutputTokens };
+  return { reasoning: difficulty === "Easy" ? "medium" : base, maxOutputTokens: GENERATE_BUDGET[difficulty] };
 }
+
+/**
+ * Output budget (reasoning + JSON) per difficulty. Hard was 16k until the 2026-11-30 eval on gpt-6-luna: 2 of 3 Hard
+ * generations spent 14.6–16k tokens (mostly reasoning) and were cut off, costing a COMPACT retry (~$0.008, ~2 min).
+ * Successful Hard calls used 10–13k, so 24k leaves headroom; tokens are billed only when used.
+ */
+export const GENERATE_BUDGET = { Easy: 12000, Medium: 14000, Hard: 24000 } as const;
 
 /** Batch API is 50% off list price (Master Plan §7). */
 export const BATCH_DISCOUNT = 0.5;

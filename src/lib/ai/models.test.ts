@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { LUNA, MODEL_POLICY, MODEL_PRICES, REPAIR_LADDER, estimateCost, modelFor, repairEffortFor } from "./models";
+import { GENERATE_BUDGET, LUNA, MODEL_POLICY, MODEL_PRICES, REPAIR_LADDER, estimateCost, generationPolicyFor, modelFor, repairEffortFor } from "./models";
 
 describe("models", () => {
   afterEach(() => { delete process.env.AI_MODEL_OVERRIDE_GENERATE; });
@@ -35,5 +35,18 @@ describe("models", () => {
     expect(REPAIR_LADDER.map((r) => r.model)).toEqual(["gpt-6-luna", "gpt-6.1-terra"]);
     expect(repairEffortFor("static", REPAIR_LADDER[0])).toBe("medium");
     expect(repairEffortFor("judge", REPAIR_LADDER[1])).toBe("medium");
+  });
+  it("gives Hard generation enough output budget for long reasoning, also under an effort override", () => {
+    expect(generationPolicyFor("Easy")).toEqual({ reasoning: "medium", maxOutputTokens: 12000 });
+    expect(generationPolicyFor("Medium")).toEqual({ reasoning: "high", maxOutputTokens: 14000 });
+    expect(generationPolicyFor("Hard")).toEqual({ reasoning: "high", maxOutputTokens: 24000 });
+    expect(MODEL_POLICY.generate.maxOutputTokens).toBe(Math.max(...Object.values(GENERATE_BUDGET)));
+    process.env.AI_REASONING_OVERRIDE_GENERATE = "xhigh";
+    try {
+      expect(generationPolicyFor("Hard")).toEqual({ reasoning: "xhigh", maxOutputTokens: 24000 });
+      expect(generationPolicyFor("Easy")).toEqual({ reasoning: "xhigh", maxOutputTokens: 24000 });
+    } finally {
+      delete process.env.AI_REASONING_OVERRIDE_GENERATE;
+    }
   });
 });
